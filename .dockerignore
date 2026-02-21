@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment secrets
+.env
+
+# Local data (ephemeral on Railway anyway)
+data/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Agent / AI files
+.agent/
+.agents/
+.gemini/
+
+# Git
+.git/
+.gitignore
+
+# Logs
+*.log
+
+# README / docs
+README.md

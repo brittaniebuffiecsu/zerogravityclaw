@@ -1,0 +1,33 @@
+{
+  "name": "gravityclaw",
+  "version": "1.0.0",
+  "description": "Gravity Claw — a lean, secure personal AI agent",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "dotenv": "^16.4.7",
+    "express": "^5.2.1",
+    "grammy": "^1.35.0",
+    "groq-sdk": "^0.37.0",
+    "msedge-tts": "^2.0.4",
+    "node-cron": "^4.2.1",
+    "nodemailer": "^8.0.1",
+    "openai": "^6.22.0",
+    "puppeteer": "^24.37.5",
+    "vectra": "^0.12.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.13.4",
+    "@types/node-cron": "^3.0.11",
+    "@types/nodemailer": "^7.0.10",
+    "@types/puppeteer": "^5.4.7",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

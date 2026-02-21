@@ -1,0 +1,408 @@
+// ── Multi-Provider LLM Router ────────────────────────────────────
+// ZeroClaw/OpenClaw-inspired pluggable LLM provider system.
+// Supports Groq, OpenRouter, Ollama, llama.cpp, vLLM, Osaurus,
+// Anthropic, OpenAI, and custom OpenAI-compatible endpoints.
+// Provider configs are hot-reloadable via the dashboard.
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import { join } from "path";
+
+const DATA_DIR = join(process.cwd(), "data");
+const PROVIDERS_FILE = join(DATA_DIR, "providers.json");
+
+// ── Provider Definition ──────────────────────────────────────────
+
+export interface LlmProvider {
+  id: string;
+  name: string;
+  apiUrl: string;
+  apiKeyEnvVar: string;
+  models: string[];
+  isLocal: boolean;
+  enabled: boolean;
+  /** Supports tool calling */
+  supportsTools: boolean;
+  /** Supports streaming */
+  supportsStreaming: boolean;
+  /** Default model for this provider */
+  defaultModel?: string;
+}
+
+// ── Built-in Providers ───────────────────────────────────────────
+
+export const BUILTIN_PROVIDERS: LlmProvider[] = [
+  {
+    id: "groq",
+    name: "Groq Cloud",
+    apiUrl: "https://api.groq.com/openai/v1",
+    apiKeyEnvVar: "GROQ_API_KEY",
+    models: [
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+      "mixtral-8x7b-32768",
+      "gemma2-9b-it",
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "llama-3.3-70b-versatile",
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    apiUrl: "https://openrouter.ai/api/v1",
+    apiKeyEnvVar: "OPENROUTER_API_KEY",
+    models: [
+      // ── Free Models ──
+      "meta-llama/llama-4-maverick:free",
+      "meta-llama/llama-4-scout:free",
+      "google/gemini-2.5-flash-preview:free",
+      "google/gemini-2.5-pro-exp-03-25:free",
+      "google/gemini-2.0-flash-exp:free",
+      "deepseek/deepseek-chat-v3-0324:free",
+      "deepseek/deepseek-r1:free",
+      "microsoft/mai-ds-r1:free",
+      "qwen/qwen3-235b-a22b:free",
+      "qwen/qwen3-30b-a3b:free",
+      "mistralai/mistral-small-3.1-24b-instruct:free",
+      // ── Kimi K2.5 (Agent Swarm) ──
+      "moonshotai/kimi-k2",
+      "moonshotai/kimi-k2-instruct",
+      // ── MiniMax ──
+      "minimax/minimax-m1",
+      "minimax/minimax-01",
+      // ── Uncensored / Abliterated ──
+      "cognitivecomputations/dolphin-mixtral-8x7b",
+      "nousresearch/hermes-3-llama-3.1-405b",
+      "huggingfaceh4/zephyr-orpo-141b-A35b-v0.1",
+      "sao10k/l3.3-euryale-70b",
+      "sophosympatheia/rogue-rose-103b-v0.8",
+      // ── Agent Zero Base Models ──
+      "nousresearch/nous-hermes-2-mixtral-8x7b-dpo",
+      "liquid/lfm-40b",
+      "cohere/command-r-plus-08-2024",
+      // ── Premium Cloud ──
+      "anthropic/claude-sonnet-4",
+      "anthropic/claude-3-5-sonnet",
+      "openai/gpt-4o",
+      "openai/o3-mini",
+      "openai/codex-mini",
+      "perplexity/sonar-pro",
+      "perplexity/sonar-reasoning-pro",
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "deepseek/deepseek-chat-v3-0324:free",
+  },
+  {
+    id: "venice",
+    name: "Venice AI (Uncensored)",
+    apiUrl: "https://api.venice.ai/api/v1",
+    apiKeyEnvVar: "VENICE_API_KEY",
+    models: [
+      "llama-3.3-70b",
+      "deepseek-r1-671b",
+      "qwen-2.5-coder",
+      "dolphin-2.9.2-qwen2-72b",
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "llama-3.3-70b",
+  },
+  {
+    id: "google",
+    name: "Google AI (Gemini)",
+    apiUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKeyEnvVar: "GEMINI_API_KEY",
+    models: [
+      "gemini-2.5-pro",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "gemini-2.5-pro",
+  },
+  {
+    id: "ollama",
+    name: "Ollama (Local)",
+    apiUrl: "http://localhost:11434/v1",
+    apiKeyEnvVar: "OLLAMA_API_KEY",
+    models: [
+      "llama3.2",
+      "llama3.1",
+      "mistral",
+      "mixtral",
+      "codellama",
+      "qwen2.5",
+      "deepseek-coder-v2",
+      "phi3",
+      "gemma2",
+      "dolphin-mixtral",
+      "nous-hermes2",
+    ],
+    isLocal: true,
+    enabled: false,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "llama3.2",
+  },
+  {
+    id: "llamacpp",
+    name: "llama.cpp Server",
+    apiUrl: "http://localhost:8080/v1",
+    apiKeyEnvVar: "LLAMACPP_API_KEY",
+    models: ["local-model"],
+    isLocal: true,
+    enabled: false,
+    supportsTools: false,
+    supportsStreaming: true,
+    defaultModel: "local-model",
+  },
+  {
+    id: "vllm",
+    name: "vLLM Server",
+    apiUrl: "http://localhost:8000/v1",
+    apiKeyEnvVar: "VLLM_API_KEY",
+    models: ["meta-llama/Llama-3.1-8B-Instruct"],
+    isLocal: true,
+    enabled: false,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "meta-llama/Llama-3.1-8B-Instruct",
+  },
+  {
+    id: "osaurus",
+    name: "Osaurus (macOS MLX)",
+    apiUrl: "http://localhost:1337/v1",
+    apiKeyEnvVar: "OSAURUS_API_KEY",
+    models: ["qwen3-30b-a3b-8bit", "llama-3.2-3b-instruct"],
+    isLocal: true,
+    enabled: false,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "qwen3-30b-a3b-8bit",
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic Direct",
+    apiUrl: "https://api.anthropic.com/v1",
+    apiKeyEnvVar: "ANTHROPIC_API_KEY",
+    models: [
+      "claude-sonnet-4-20250514",
+      "claude-3-5-sonnet-20241022",
+      "claude-3-haiku-20240307",
+    ],
+    isLocal: false,
+    enabled: false,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "claude-sonnet-4-20250514",
+  },
+  {
+    id: "openai",
+    name: "OpenAI Direct",
+    apiUrl: "https://api.openai.com/v1",
+    apiKeyEnvVar: "OPENAI_API_KEY",
+    models: ["gpt-4o", "gpt-4o-mini", "o3-mini", "o4-mini", "codex-mini"],
+    isLocal: false,
+    enabled: false,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "gpt-4o",
+  },
+  {
+    id: "notebooklm",
+    name: "Google NotebookLM",
+    apiUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKeyEnvVar: "GEMINI_API_KEY",
+    models: ["gemini-2.5-flash"],
+    isLocal: false,
+    enabled: true,
+    supportsTools: false,
+    supportsStreaming: true,
+    defaultModel: "gemini-2.5-flash",
+  },
+  {
+    id: "zhipu",
+    name: "Zhipu AI (GLM-5)",
+    apiUrl: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    apiKeyEnvVar: "ZHIPU_API_KEY",
+    models: ["glm-5", "glm-4", "glm-4-flash", "glm-4-vision-preview"],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "glm-5",
+  },
+  {
+    id: "mammouth",
+    name: "Mammouth AI",
+    apiUrl: "https://api.mammouth.ai/v1",
+    apiKeyEnvVar: "MAMMOUTH_API_KEY",
+    models: [
+      "gpt-4o",
+      "claude-3-5-sonnet-20241022",
+      "gemini-1.5-pro",
+      "mistral-large-latest",
+      "meta-llama/Meta-Llama-3.1-405B-Instruct",
+      "flux-pro"
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: true,
+    supportsStreaming: true,
+    defaultModel: "gpt-4o",
+  },
+];
+
+// ── Provider Registry ────────────────────────────────────────────
+
+class ProviderRegistry {
+  private providers: LlmProvider[] = [];
+  private loaded = false;
+
+  private load(): void {
+    if (this.loaded) return;
+    this.providers = [...BUILTIN_PROVIDERS];
+
+    if (existsSync(PROVIDERS_FILE)) {
+      try {
+        const saved: LlmProvider[] = JSON.parse(readFileSync(PROVIDERS_FILE, "utf-8"));
+        for (const saved_prov of saved) {
+          const existing = this.providers.find((p) => p.id === saved_prov.id);
+          if (existing) {
+            // Merge saved state (enabled, apiUrl, models, etc.)
+            Object.assign(existing, saved_prov);
+          } else {
+            // Custom provider
+            this.providers.push(saved_prov);
+          }
+        }
+      } catch {
+        // Ignore corrupt file
+      }
+    }
+    this.loaded = true;
+  }
+
+  private save(): void {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(PROVIDERS_FILE, JSON.stringify(this.providers, null, 2), "utf-8");
+  }
+
+  /** Get all providers */
+  getAll(): LlmProvider[] {
+    this.load();
+    return [...this.providers];
+  }
+
+  /** Get enabled providers */
+  getEnabled(): LlmProvider[] {
+    this.load();
+    return this.providers.filter((p) => p.enabled && this.hasApiKey(p));
+  }
+
+  /** Check if a provider has an API key configured */
+  hasApiKey(provider: LlmProvider): boolean {
+    if (provider.isLocal) return true; // Local providers don't need API keys
+    return !!process.env[provider.apiKeyEnvVar];
+  }
+
+  /** Get provider by ID */
+  getProvider(id: string): LlmProvider | undefined {
+    this.load();
+    return this.providers.find((p) => p.id === id);
+  }
+
+  /** Toggle provider on/off */
+  toggle(id: string, enabled: boolean): boolean {
+    this.load();
+    const provider = this.providers.find((p) => p.id === id);
+    if (!provider) return false;
+    provider.enabled = enabled;
+    this.save();
+    return true;
+  }
+
+  /** Update provider configuration */
+  updateProvider(id: string, updates: Partial<LlmProvider>): boolean {
+    this.load();
+    const provider = this.providers.find((p) => p.id === id);
+    if (!provider) return false;
+    Object.assign(provider, updates);
+    this.save();
+    return true;
+  }
+
+  /** Add a custom provider */
+  addCustom(provider: LlmProvider): string {
+    this.load();
+    this.providers.push(provider);
+    this.save();
+    return provider.id;
+  }
+
+  /** Remove a custom provider */
+  removeCustom(id: string): boolean {
+    this.load();
+    // Don't allow removal of built-in providers
+    const builtinIds = BUILTIN_PROVIDERS.map((p) => p.id);
+    if (builtinIds.includes(id)) return false;
+    const idx = this.providers.findIndex((p) => p.id === id);
+    if (idx === -1) return false;
+    this.providers.splice(idx, 1);
+    this.save();
+    return true;
+  }
+
+  /**
+   * Resolve a model string to its provider.
+   * If model contains "/" and matches a known provider, use that.
+   * Otherwise fall back to the default provider.
+   */
+  resolveProvider(modelId: string): { provider: LlmProvider; model: string } | null {
+    this.load();
+    const enabled = this.getEnabled();
+
+    // Check if any provider explicitly lists this model
+    for (const prov of enabled) {
+      if (prov.models.includes(modelId)) {
+        return { provider: prov, model: modelId };
+      }
+    }
+
+    // For OpenRouter-style models (e.g., "deepseek/deepseek-r1:free")
+    if (modelId.includes("/")) {
+      const openrouter = enabled.find((p) => p.id === "openrouter");
+      if (openrouter) return { provider: openrouter, model: modelId };
+    }
+
+    // Fall back to first enabled provider's default model
+    if (enabled.length > 0) {
+      return { provider: enabled[0], model: enabled[0].defaultModel || enabled[0].models[0] };
+    }
+
+    return null;
+  }
+
+  /** Get fallback chain for resilience */
+  getFallbackChain(): LlmProvider[] {
+    return this.getEnabled().sort((a, b) => {
+      // Prefer cloud providers first (more reliable), then local
+      if (a.isLocal !== b.isLocal) return a.isLocal ? 1 : -1;
+      return 0;
+    });
+  }
+}
+
+// Singleton
+export const providerRegistry = new ProviderRegistry();
