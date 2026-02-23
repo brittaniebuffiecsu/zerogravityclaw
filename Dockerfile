@@ -1,4 +1,4 @@
-# ── Gravity Claw — Dockerfile ─────────────────────────────────────
+# ── ZeroZeroGravityClaw — Dockerfile ─────────────────────────────────────
 # Multi-stage build for lean production image on Railway.
 
 FROM node:22-slim AS builder
@@ -29,7 +29,7 @@ RUN npm ci --omit=dev
 COPY src/ src/
 COPY tsconfig.json ./
 
-# Railway injects PORT, but Gravity Claw uses long-polling (no port needed for bot)
+# Railway injects PORT, but ZeroZeroGravityClaw uses long-polling (no port needed for bot)
 # Dashboard will use PORT if available, fallback to 3333
 ENV NODE_ENV=production
 

@@ -141,8 +141,8 @@ export async function safelyDeleteFile(absolutePath: string): Promise<boolean> {
   if (!fs.existsSync(absolutePath)) return false;
 
   const fileName = path.basename(absolutePath);
-  const cloudMountPrimary = "/Volumes/GravityCloud/GravityClaw_Backups";
-  const cloudMountFallback = path.join(os.homedir(), "GravityCloud", "GravityClaw_Backups");
+  const cloudMountPrimary = "/Volumes/GravityCloud/ZeroGravityClaw_Backups";
+  const cloudMountFallback = path.join(os.homedir(), "GravityCloud", "ZeroGravityClaw_Backups");
   
   // Decide which mount point is actually active right now
   let activeMount = "";

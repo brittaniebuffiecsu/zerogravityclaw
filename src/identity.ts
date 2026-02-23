@@ -56,7 +56,7 @@ export interface AieosPayload {
 
 const DEFAULT_IDENTITY: AieosPayload = {
   identity: {
-    names: { first: "Gravity Claw", nickname: "GC", full: "Gravity Claw AI" },
+    names: { first: "ZeroZeroGravityClaw", nickname: "GC", full: "ZeroZeroGravityClaw AI" },
     bio: { species: "AI Agent", origin_story: "Born from the fusion of Agent Zero, ZeroClaw, and OpenClaw architectures" },
   },
   psychology: {

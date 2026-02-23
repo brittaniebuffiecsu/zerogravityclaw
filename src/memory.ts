@@ -24,7 +24,7 @@ function ensureDirs(): void {
 export function loadMemory(): string {
   ensureDirs();
   if (!existsSync(MEMORY_FILE)) {
-    writeFileSync(MEMORY_FILE, "# Gravity Claw Memory\n\n_No memories stored yet._\n", "utf-8");
+    writeFileSync(MEMORY_FILE, "# ZeroZeroGravityClaw Memory\n\n_No memories stored yet._\n", "utf-8");
   }
   return readFileSync(MEMORY_FILE, "utf-8");
 }
@@ -119,7 +119,7 @@ export function logConversation(userMessage: string, agentResponse: string): voi
 
   content += `## ${time}\n`;
   content += `**User**: ${userMessage.slice(0, 500)}\n\n`;
-  content += `**Gravity Claw**: ${agentResponse.slice(0, 500)}\n\n---\n\n`;
+  content += `**ZeroZeroGravityClaw**: ${agentResponse.slice(0, 500)}\n\n---\n\n`;
 
   appendFileSync(logPath, content, "utf-8");
 }

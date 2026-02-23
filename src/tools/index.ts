@@ -19,6 +19,14 @@ import { macGuiControlDefinition, macGuiControl } from "./computer.js";
 import { adjustBehaviorDefinition, adjustBehavior } from "./behavior.js";
 import { knowledgeToolDefinition, knowledgeTool } from "./knowledge.js";
 import { callSubordinateDefinition, callSubordinate } from "./subordinate.js";
+import { createToolDefinition, createCustomTool } from "./create-tool.js";
+import { sequentialThinkingDefinition, sequentialThinking } from "./sequential-thinking.js";
+import { careerEngineDefinition, careerEngine } from "./career-engine.js";
+import { socialEngineDefinition, socialEngine } from "./social-engine.js";
+import { brainParserDefinition, brainParser } from "./brain-parser.js";
+import { coreSchedulerDefinition, coreScheduler } from "./core-scheduler.js";
+import { speakTextDefinition, speakText } from "./speak.js";
+import { cloneVoiceDefinition, cloneVoice } from "./voice-clone.js";
 
 // ── Tool Definitions (sent to LLM) ──────────────────────────────
 export const toolDefinitions: ChatCompletionTool[] = [
@@ -36,6 +44,14 @@ export const toolDefinitions: ChatCompletionTool[] = [
   adjustBehaviorDefinition,
   knowledgeToolDefinition,
   callSubordinateDefinition,
+  createToolDefinition,
+  sequentialThinkingDefinition,
+  careerEngineDefinition,
+  socialEngineDefinition,
+  brainParserDefinition,
+  coreSchedulerDefinition,
+  speakTextDefinition,
+  cloneVoiceDefinition,
 ];
 
 // ── Tool Executor Map ────────────────────────────────────────────
@@ -57,6 +73,14 @@ const toolHandlers: Record<string, ToolHandler> = {
   adjust_behavior: adjustBehavior,
   knowledge_tool: knowledgeTool,
   call_subordinate: callSubordinate,
+  create_custom_tool: createCustomTool,
+  sequential_thinking: sequentialThinking,
+  career_engine: (args) => careerEngine(args as { url: string; resumePath?: string }),
+  social_engine: (args) => socialEngine(args as { platform: string; action: string; topic?: string }),
+  brain_parser: (args) => brainParser(args as { urls: string[] }),
+  core_scheduler: (args) => coreScheduler(args as { action: string }),
+  speak_text: (args) => speakText(args as { text: string; voice?: string }),
+  clone_voice: (args) => cloneVoice(args as { name: string; description?: string; sampleFilePaths: string[] }),
 };
 
 /**

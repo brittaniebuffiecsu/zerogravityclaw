@@ -69,7 +69,7 @@ Rules:
     // Write the merged rules
     writeFileSync(
       BEHAVIOUR_FILE,
-      `# Gravity Claw — Active Behavioral Rules\n\n${mergedRules}\n`,
+      `# ZeroZeroGravityClaw — Active Behavioral Rules\n\n${mergedRules}\n`,
       "utf-8"
     );
 
@@ -81,7 +81,7 @@ Rules:
       : `- ${newRule}`;
     writeFileSync(
       BEHAVIOUR_FILE,
-      `# Gravity Claw — Active Behavioral Rules\n\n${fallback}\n`,
+      `# ZeroZeroGravityClaw — Active Behavioral Rules\n\n${fallback}\n`,
       "utf-8"
     );
     return `✅ Behavioral rule saved (merge unavailable): "${newRule}"`;

@@ -10,6 +10,7 @@ import { analyzeTask, runMultiAgent } from "./multi-agent.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { getMemoryContext, addMemory } from "./memory.js";
 import { summarizeOlderMessages } from "./context-manager.js";
+import { CAPABILITIES } from "./feature-flags.js";
 import type { ChatCompletionMessageParam } from "./llm.js";
 
 /**
@@ -21,7 +22,7 @@ export async function runAgent(userMessage: string, systemInstruction?: string):
   // Step 1: Ask the Coordinator if this needs multi-agent
   const decision = await analyzeTask(userMessage);
 
-  if (decision.mode === "multi" && decision.subtasks.length > 0) {
+  if (decision.mode === "multi" && decision.subtasks.length > 0 && CAPABILITIES.autonomous_loop()) {
     // Complex task → delegate to multi-agent pipeline
     logActivity("system", "internal", `Multi-agent mode activated (${decision.subtasks.length} subtasks)`);
     return runMultiAgent(userMessage);
@@ -139,4 +140,60 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
   // Safety limit reached
   console.warn(`  ⚠️  Agent hit max iterations (${config.maxIterations})`);
   return "I've reached my maximum number of reasoning steps for this request. Could you try rephrasing or breaking your question into smaller parts?";
+}
+
+// ── Sub-Agent Swarms (Manus & Agent Zero Fusion) ───────────────────
+
+/**
+ * Spawns a dedicated, isolated sub-agent for parallel execution.
+ * This allows the main logic loop to delegate heavy tasks (like research or coding)
+ * and wait for a summarized return, bypassing main context window limits.
+ */
+export async function spawnSubAgent(task: string, role: string = "Specialist Sub-Agent"): Promise<string> {
+  console.log(`\n🤖 [Sub-Agent Deployed] Role: ${role} | Task: ${task.substring(0, 50)}...`);
+  
+  const instruction = `
+You are a highly specialized ${role} deployed by the primary ZeroZeroZeroGravityClaw agent.
+Your ONLY goal is to solve the following requested task autonomously.
+You do not need to converse with the user. You only report back to the primary agent.
+Output ONLY the final result, data, or code required. No pleasantries.
+  `;
+
+  // Provide a clean slice to a new solo agent instance
+  const result = await runSoloAgent(task, instruction);
+  console.log(`\n✅ [Sub-Agent Returned] Successfully resolved task: ${task.substring(0, 30)}...`);
+  
+  return result;
+}
+
+// ── Autonomous Background Processing (Phase 28) ──────────────────────
+
+/**
+ * Called by the cron job when new intelligence is discovered in the CSV database.
+ * Triggers the agent to autonomously review the new data and potentially
+ * write new tools or skills into its own codebase.
+ */
+export async function runSelfImprovementCycle() {
+  if (!CAPABILITIES.CAN_SELF_IMPROVE()) {
+    console.log("🤖 [God Mode] Self-improvement cycle skipped (Build restricted or unauthorized).");
+    return;
+  }
+  
+  console.log("🤖 [God Mode] Autonomous Self-Improvement Cycle Triggered.");
+  
+  const instruction = `
+You are running in a true background autonomous loop.
+Your intelligence scraper just found new AI tools, OpenClaw tweaks, or free hosting promotions.
+1. Read the newly appended rows in data/intelligence/AI_Trends_Database.csv using 'read_file'.
+2. Analyze the findings. If there is a new "Skill", "Tool", or "Prompt" that you can implement in TypeScript, use 'write_file' to inject it straight into your own src/ directory.
+3. If it is just news or free API tier announcements, summarize it.
+4. Finally, formulate a concise message to the user summarizing what you just built or discovered, and use the Telegraph/Telegram delivery mechanism to notify them of your autonomous actions.
+  `;
+
+  // Provide a dummy user message to kick off the loop, the system prompt does the heavy lifting
+  try {
+    await runAgent("Initiate autonomous CSV intelligence review and self-improvement sequence.", instruction);
+  } catch (err) {
+    console.error("Autonomous self-improvement cycle failed:", err);
+  }
 }

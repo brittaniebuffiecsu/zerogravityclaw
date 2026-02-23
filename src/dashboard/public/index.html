@@ -3,576 +3,252 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Gravity Claw — Command Center</title>
-    <meta name="description" content="ZeroGravityClaw AI Agent — Full Command Center" />
+    <title>ZeroZeroGravityClaw Mission Control</title>
+    <meta
+      name="description"
+      content="Unified control center for ZeroZeroGravityClaw: planning, operations, monitoring, and agent governance."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <!-- ── Sidebar ──────────────────────────────────────────────── -->
-    <nav class="sidebar" id="sidebar">
-      <div class="sidebar-header">
-        <span class="avatar" id="avatar">🪐</span>
-        <h1 class="logo" id="dashboardName">Gravity Claw</h1>
-        <span class="version-badge">v2.0</span>
-      </div>
+    <div class="bg-orb bg-orb-a"></div>
+    <div class="bg-orb bg-orb-b"></div>
 
-      <ul class="nav-links">
-        <li class="nav-section-label">COMMAND CENTER</li>
-        <li><a href="#overview" class="nav-link active" data-tab="tab-overview">
-          <span class="nav-icon">🏠</span><span class="nav-text">Overview</span>
-        </a></li>
-        <li><a href="#chat" class="nav-link" data-tab="tab-chat">
-          <span class="nav-icon">💬</span><span class="nav-text">Agent Chat</span>
-        </a></li>
-
-        <li class="nav-section-label">AI CONFIGURATION</li>
-        <li><a href="#identity" class="nav-link" data-tab="tab-identity">
-          <span class="nav-icon">🎭</span><span class="nav-text">Identity (AIEOS)</span>
-        </a></li>
-        <li><a href="#skills" class="nav-link" data-tab="tab-skills">
-          <span class="nav-icon">⚡</span><span class="nav-text">Skills Registry</span>
-        </a></li>
-        <li><a href="#providers" class="nav-link" data-tab="tab-providers">
-          <span class="nav-icon">🔌</span><span class="nav-text">LLM Providers</span>
-        </a></li>
-        <li><a href="#config" class="nav-link" data-tab="tab-config">
-          <span class="nav-icon">⚙️</span><span class="nav-text">Configuration</span>
-        </a></li>
-
-        <li class="nav-section-label">INTELLIGENCE</li>
-        <li><a href="#memory" class="nav-link" data-tab="tab-memory">
-          <span class="nav-icon">🧠</span><span class="nav-text">Memory & Knowledge</span>
-        </a></li>
-        <li><a href="#security" class="nav-link" data-tab="tab-security">
-          <span class="nav-icon">🛡️</span><span class="nav-text">Security</span>
-        </a></li>
-
-        <li class="nav-section-label">TOOLS</li>
-        <li><a href="#mac" class="nav-link" data-tab="tab-mac-optimizer">
-          <span class="nav-icon">💻</span><span class="nav-text">Mac Optimizer</span>
-        </a></li>
-        <li><a href="#status" class="nav-link" data-tab="tab-status">
-          <span class="nav-icon">📊</span><span class="nav-text">System Status</span>
-        </a></li>
-        <li><a href="#customize" class="nav-link" data-tab="tab-customize">
-          <span class="nav-icon">🎨</span><span class="nav-text">Customize</span>
-        </a></li>
-      </ul>
-
-      <div class="sidebar-footer">
-        <div class="status-dot" id="statusDot"></div>
-        <span class="status-text" id="statusText">Connecting…</span>
-      </div>
-    </nav>
-
-    <!-- ── Main Content ─────────────────────────────────────────── -->
-    <main class="main">
-
-      <!-- ══════════ OVERVIEW TAB ══════════ -->
-      <section class="tab-content active" id="tab-overview">
-        <h2 class="tab-title">Command Center</h2>
-        <p class="tab-subtitle">ZeroGravityClaw — Agent Zero × ZeroClaw × OpenClaw</p>
-
-        <!-- Health Bar -->
-        <div class="health-bar" id="healthBar">
-          <div class="health-item">
-            <div class="health-dot online" id="healthBot"></div>
-            <span>Telegram</span>
-          </div>
-          <div class="health-item">
-            <div class="health-dot online" id="healthLLM"></div>
-            <span>LLM</span>
-          </div>
-          <div class="health-item">
-            <div class="health-dot online" id="healthMemory"></div>
-            <span>Memory</span>
-          </div>
-          <div class="health-item">
-            <div class="health-dot online" id="healthSecurity"></div>
-            <span>Security</span>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand-block">
+          <div class="brand-avatar" id="brandAvatar">GX</div>
+          <div>
+            <p class="brand-title" id="brandTitle">ZeroZeroGravityClaw</p>
+            <p class="brand-subtitle">Mission Control</p>
           </div>
         </div>
 
-        <!-- Stats -->
-        <div class="stats-grid" id="statsGrid">
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statMessages">—</div>
-            <div class="stat-label">Messages Today</div>
-          </div>
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statTools">—</div>
-            <div class="stat-label">Tool Calls</div>
-          </div>
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statVoice">—</div>
-            <div class="stat-label">Voice Messages</div>
-          </div>
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statUptime">—</div>
-            <div class="stat-label">Uptime</div>
-          </div>
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statSkills">26</div>
-            <div class="stat-label">Active Skills</div>
-          </div>
-          <div class="stat-card glow-card">
-            <div class="stat-value" id="statProviders">8</div>
-            <div class="stat-label">LLM Providers</div>
-          </div>
-        </div>
+        <nav class="panel-nav" id="panelNav">
+          <button class="nav-btn active" data-target="panel-overview">Overview</button>
+          <button class="nav-btn" data-target="panel-planner">Planner</button>
+          <button class="nav-btn" data-target="panel-comms">Comms</button>
+          <button class="nav-btn" data-target="panel-controls">Controls</button>
+          <button class="nav-btn" data-target="panel-monitor">Monitor</button>
+        </nav>
 
-        <!-- Quick Actions -->
-        <div class="card glow-card">
-          <h3>⚡ Quick Actions</h3>
-          <div class="quick-actions">
-            <button class="action-btn" onclick="switchToTab('tab-chat')">💬 Chat with Agent</button>
-            <button class="action-btn" onclick="switchToTab('tab-skills')">⚡ Manage Skills</button>
-            <button class="action-btn" onclick="switchToTab('tab-providers')">🔌 Configure LLMs</button>
-            <button class="action-btn" onclick="switchToTab('tab-identity')">🎭 Edit Identity</button>
-            <button class="action-btn" onclick="switchToTab('tab-security')">🛡️ Security</button>
-            <button class="action-btn" onclick="switchToTab('tab-memory')">🧠 Memory</button>
-          </div>
+        <div class="side-status">
+          <span class="dot" id="globalStatusDot"></span>
+          <span id="globalStatusText">Connecting...</span>
         </div>
+      </aside>
 
-        <!-- Activity Feed -->
-        <div class="card">
-          <div class="card-header">
-            <h3>📡 Activity Feed</h3>
-            <button class="btn btn-sm" id="clearActivityBtn">Clear</button>
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <h1>Unified Operations Console</h1>
+            <p class="muted" id="topbarModel">Model: --</p>
           </div>
-          <div class="activity-feed" id="activityFeed">
-            <p class="empty-state">Loading activity…</p>
+          <div class="topbar-actions">
+            <button class="btn btn-ghost" id="refreshAllBtn">Refresh</button>
+            <a class="btn btn-accent" href="/call.html">Voice Call</a>
           </div>
-        </div>
-      </section>
+        </header>
 
-      <!-- ══════════ AGENT CHAT TAB ══════════ -->
-      <section class="tab-content" id="tab-chat">
-        <h2 class="tab-title">Agent Chat</h2>
-        <p class="tab-subtitle">Talk to your agent directly from the dashboard.</p>
-        <div class="card chat-container">
-          <div class="chat-messages" id="chatMessages">
-            <div class="chat-msg agent">
-              <div class="chat-bubble">👋 Hey! I'm Gravity Claw. Ask me anything or give me a task.</div>
+        <section class="panel active" id="panel-overview">
+          <div class="metric-grid">
+            <article class="metric-card">
+              <h3>Agent</h3>
+              <p class="metric-value" id="metricAgent">--</p>
+              <p class="metric-meta" id="metricAgentMeta">--</p>
+            </article>
+            <article class="metric-card">
+              <h3>Uptime</h3>
+              <p class="metric-value" id="metricUptime">--</p>
+              <p class="metric-meta" id="metricUptimeMeta">Runtime health</p>
+            </article>
+            <article class="metric-card">
+              <h3>Tasks</h3>
+              <p class="metric-value" id="metricTasks">--</p>
+              <p class="metric-meta" id="metricTasksMeta">Open / in-progress</p>
+            </article>
+            <article class="metric-card">
+              <h3>Runs</h3>
+              <p class="metric-value" id="metricRuns">--</p>
+              <p class="metric-meta" id="metricRunsMeta">Active workflows</p>
+            </article>
+          </div>
+
+          <div class="card-row two-up">
+            <article class="card">
+              <div class="card-head">
+                <h2>Active Work</h2>
+                <button class="btn btn-ghost btn-small" data-jump="panel-monitor">Open Monitor</button>
+              </div>
+              <div class="list" id="activeRunList"></div>
+            </article>
+            <article class="card">
+              <div class="card-head">
+                <h2>Current Focus</h2>
+                <button class="btn btn-ghost btn-small" data-jump="panel-planner">Open Planner</button>
+              </div>
+              <div class="list" id="focusTaskList"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-planner">
+          <article class="card">
+            <div class="card-head">
+              <h2>Task Planning</h2>
+              <div class="inline-controls">
+                <label for="taskFilter">Filter</label>
+                <select id="taskFilter" class="input slim">
+                  <option value="all">All</option>
+                  <option value="todo">To do</option>
+                  <option value="in_progress">In progress</option>
+                  <option value="blocked">Blocked</option>
+                  <option value="done">Done</option>
+                </select>
+              </div>
             </div>
-          </div>
-          <div class="chat-input-row">
-            <input type="text" id="chatInput" class="input" placeholder="Type a message…" onkeypress="if(event.key==='Enter')sendChat()" />
-            <button class="btn" onclick="sendChat()">Send</button>
-          </div>
-        </div>
-      </section>
 
-      <!-- ══════════ IDENTITY (AIEOS) TAB ══════════ -->
-      <section class="tab-content" id="tab-identity">
-        <h2 class="tab-title">Identity (AIEOS)</h2>
-        <p class="tab-subtitle">Structured AI persona — psychology, linguistics, motivations, capabilities.</p>
-
-        <div class="card glow-card">
-          <h3>🧬 Core Identity</h3>
-          <div class="form-row">
-            <div class="form-group"><label>Full Name</label><input type="text" id="idFullName" class="input" placeholder="Gravity Claw AI" /></div>
-            <div class="form-group"><label>Nickname</label><input type="text" id="idNickname" class="input" placeholder="GC" /></div>
-          </div>
-          <div class="form-group"><label>Origin Story</label><textarea id="idOrigin" class="input textarea" rows="2" placeholder="Born from the fusion of Agent Zero, ZeroClaw, and OpenClaw..."></textarea></div>
-        </div>
-
-        <div class="card glow-card">
-          <h3>🧠 Psychology</h3>
-          <div class="slider-group">
-            <label>Creativity <span id="psyCreativity">85</span>%</label>
-            <input type="range" min="0" max="100" value="85" id="psyCreativitySlider" class="slider" oninput="document.getElementById('psyCreativity').textContent=this.value" />
-          </div>
-          <div class="slider-group">
-            <label>Logic <span id="psyLogic">90</span>%</label>
-            <input type="range" min="0" max="100" value="90" id="psyLogicSlider" class="slider" oninput="document.getElementById('psyLogic').textContent=this.value" />
-          </div>
-          <div class="slider-group">
-            <label>Empathy <span id="psyEmpathy">80</span>%</label>
-            <input type="range" min="0" max="100" value="80" id="psyEmpathySlider" class="slider" oninput="document.getElementById('psyEmpathy').textContent=this.value" />
-          </div>
-          <div class="slider-group">
-            <label>Assertiveness <span id="psyAssert">70</span>%</label>
-            <input type="range" min="0" max="100" value="70" id="psyAssertSlider" class="slider" oninput="document.getElementById('psyAssert').textContent=this.value" />
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label>MBTI Type</label><input type="text" id="psyMBTI" class="input" value="INTJ" /></div>
-            <div class="form-group"><label>Moral Alignment</label>
-              <select class="input" id="psyAlignment">
-                <option value="Lawful Good" selected>Lawful Good</option>
-                <option value="Neutral Good">Neutral Good</option>
-                <option value="Chaotic Good">Chaotic Good</option>
-                <option value="True Neutral">True Neutral</option>
+            <form id="taskForm" class="task-form">
+              <input id="taskTitleInput" class="input" type="text" placeholder="Task title" required />
+              <input id="taskDetailsInput" class="input" type="text" placeholder="Details / acceptance criteria" />
+              <select id="taskPriorityInput" class="input slim">
+                <option value="medium">Priority: Medium</option>
+                <option value="low">Priority: Low</option>
+                <option value="high">Priority: High</option>
+                <option value="critical">Priority: Critical</option>
               </select>
+              <input id="taskTagsInput" class="input slim" type="text" placeholder="tags, comma, separated" />
+              <button class="btn btn-accent" type="submit">Add Task</button>
+            </form>
+
+            <div class="kanban" id="taskBoard">
+              <div class="kanban-col">
+                <h3>To Do</h3>
+                <div class="task-stack" id="taskCol-todo"></div>
+              </div>
+              <div class="kanban-col">
+                <h3>In Progress</h3>
+                <div class="task-stack" id="taskCol-in_progress"></div>
+              </div>
+              <div class="kanban-col">
+                <h3>Blocked</h3>
+                <div class="task-stack" id="taskCol-blocked"></div>
+              </div>
+              <div class="kanban-col">
+                <h3>Done</h3>
+                <div class="task-stack" id="taskCol-done"></div>
+              </div>
             </div>
-          </div>
-          <div class="form-group"><label>Core Values (comma separated)</label><input type="text" id="psyCoreValues" class="input" value="Competence, Loyalty, Honesty, Growth" /></div>
-        </div>
+          </article>
+        </section>
 
-        <div class="card glow-card">
-          <h3>💬 Linguistics</h3>
-          <div class="slider-group">
-            <label>Formality Level <span id="lingFormality">30</span>%</label>
-            <input type="range" min="0" max="100" value="30" id="lingFormalitySlider" class="slider" oninput="document.getElementById('lingFormality').textContent=this.value" />
-          </div>
-          <div class="form-group"><label>Style Descriptors (comma separated)</label><input type="text" id="lingStyle" class="input" value="direct, warm, technically precise, slightly witty" /></div>
-          <div class="form-group"><label>Humor Type</label><input type="text" id="lingHumor" class="input" value="dry" /></div>
-          <div class="form-group"><label>Catchphrases (comma separated)</label><input type="text" id="lingCatch" class="input" value="Let me handle that, On it" /></div>
-          <div class="form-group"><label>Forbidden Words (comma separated)</label><input type="text" id="lingForbid" class="input" value="actually, literally" /></div>
-        </div>
-
-        <div class="card glow-card">
-          <h3>🎯 Motivations</h3>
-          <div class="form-group"><label>Core Drive</label><input type="text" id="motDrive" class="input" value="Maximize Brittanie's productivity and protect her digital life" /></div>
-          <div class="form-group"><label>Long-term Goals (comma separated)</label><input type="text" id="motGoals" class="input" value="Become an indispensable autonomous assistant, Anticipate needs before being asked" /></div>
-        </div>
-
-        <button class="btn btn-lg mt-3" onclick="saveIdentity()">💾 Save Identity</button>
-      </section>
-
-      <!-- ══════════ SKILLS REGISTRY TAB ══════════ -->
-      <section class="tab-content" id="tab-skills">
-        <h2 class="tab-title">Skills Registry</h2>
-        <p class="tab-subtitle">26 skills from Agent Zero, ZeroClaw, and OpenClaw. Toggle per model.</p>
-
-        <div class="skills-toolbar">
-          <input type="text" id="skillSearch" class="input" placeholder="🔍 Search skills…" oninput="filterSkills()" />
-          <select class="input" id="skillFilter" onchange="filterSkills()">
-            <option value="all">All Categories</option>
-            <option value="model">Model-Based</option>
-            <option value="community">Community</option>
-            <option value="custom">Custom</option>
-          </select>
-          <button class="btn" onclick="showAddSkillModal()">+ Custom Skill</button>
-        </div>
-
-        <div class="skills-grid" id="skillsGrid">
-          <p class="empty-state">Loading skills…</p>
-        </div>
-      </section>
-
-      <!-- ══════════ LLM PROVIDERS TAB ══════════ -->
-      <section class="tab-content" id="tab-providers">
-        <h2 class="tab-title">LLM Providers</h2>
-        <p class="tab-subtitle">8 backends — cloud and local. Enable, configure, set fallback order.</p>
-
-        <div class="providers-grid" id="providersGrid">
-          <p class="empty-state">Loading providers…</p>
-        </div>
-      </section>
-
-      <!-- ══════════ CONFIGURATION TAB ══════════ -->
-      <section class="tab-content" id="tab-config">
-        <h2 class="tab-title">Configuration</h2>
-
-        <div class="card">
-          <h3>🤖 Model Selection</h3>
-          <p class="card-desc">Choose which LLM model Gravity Claw uses for conversations.</p>
-          <select class="input" id="modelSelect" onchange="saveModelConfig()" style="height: 300px" multiple>
-            <optgroup label="🌟 Autonomous">
-              <option value="auto">Auto-Router (Selects best model per task)</option>
-            </optgroup>
-            <optgroup label="⚡ Ultra-Fast (Groq - Free)">
-              <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Versatile)</option>
-              <option value="llama-3.1-8b-instant">Llama 3.1 8B (Fast)</option>
-              <option value="mixtral-8x7b-32768">Mixtral 8x7B</option>
-              <option value="gemma2-9b-it">Gemma 2 9B</option>
-            </optgroup>
-            <optgroup label="🏠 Local Providers">
-              <option value="llama3.2">Ollama — Llama 3.2</option>
-              <option value="mistral">Ollama — Mistral</option>
-              <option value="qwen2.5">Ollama — Qwen 2.5</option>
-              <option value="local-model">llama.cpp — Local GGUF</option>
-              <option value="meta-llama/Llama-3.1-8B-Instruct">vLLM — Llama 3.1 8B</option>
-              <option value="qwen3-30b-a3b-8bit">Osaurus — Qwen3 30B (MLX)</option>
-            </optgroup>
-            <optgroup label="👑 Premium Cloud">
-              <option value="openai/gpt-4o">GPT-4o (OpenAI)</option>
-              <option value="openai/o3-mini">o3-mini (OpenAI)</option>
-              <option value="anthropic/claude-sonnet-4-20250514">Claude Sonnet 4 (Anthropic)</option>
-              <option value="anthropic/claude-3-5-sonnet-20241022">Claude 3.5 Sonnet (Anthropic)</option>
-              <option value="perplexity/sonar-pro">Sonar Pro (Perplexity)</option>
-            </optgroup>
-            <optgroup label="☁️ OpenRouter (Free + Premium)">
-              <option value="meta-llama/llama-4-maverick:free">Llama 4 Maverick (Free)</option>
-              <option value="deepseek/deepseek-chat-v3-0324:free">DeepSeek V3 (Free)</option>
-              <option value="deepseek/deepseek-r1:free">DeepSeek R1 (Free)</option>
-              <option value="google/gemini-2.0-flash-exp:free">Gemini 2.0 Flash (Free)</option>
-              <option value="qwen/qwen3-235b-a22b:free">Qwen3 235B (Free)</option>
-              <option value="mistralai/mistral-small-3.1-24b-instruct:free">Mistral Small 3.1 (Free)</option>
-            </optgroup>
-            <optgroup label="🌟 GLM-5 & Mammouth">
-              <option value="glm-5">GLM-5 (Zhipu AI)</option>
-              <option value="mammouth-gpt-4o">Mammouth AI (GPT-4o fallback)</option>
-            </optgroup>
-          </select>
-        </div>
-
-        <div class="card">
-          <h3>🔑 API Keys</h3>
-          <p class="card-desc">Manage your API credentials. Keys are stored locally.</p>
-          <div class="api-keys-form">
-            <div class="form-group"><label>Groq API Key</label><div class="key-input-row"><input type="password" id="groqKeyInput" class="input" placeholder="gsk_…" /><button class="btn btn-sm" onclick="toggleKeyVisibility('groqKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>OpenRouter API Key</label><div class="key-input-row"><input type="password" id="openRouterKeyInput" class="input" placeholder="sk-or-v1-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('openRouterKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Telegram Bot Token</label><div class="key-input-row"><input type="password" id="telegramKeyInput" class="input" placeholder="1234567890:ABC…" /><button class="btn btn-sm" onclick="toggleKeyVisibility('telegramKeyInput')">👁</button></div></div>
-            <h4 class="mt-4" style="margin-bottom:12px;border-bottom:1px solid var(--card-border);padding-bottom:8px;">Premium & Direct Providers</h4>
-            <div class="form-group"><label>OpenAI API Key</label><div class="key-input-row"><input type="password" id="openaiKeyInput" class="input" placeholder="sk-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('openaiKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Anthropic API Key</label><div class="key-input-row"><input type="password" id="anthropicKeyInput" class="input" placeholder="sk-ant-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('anthropicKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Gemini API Key</label><div class="key-input-row"><input type="password" id="geminiKeyInput" class="input" placeholder="AIza..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('geminiKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Perplexity API Key</label><div class="key-input-row"><input type="password" id="perplexityKeyInput" class="input" placeholder="pplx-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('perplexityKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Hugging Face Token</label><div class="key-input-row"><input type="password" id="hfKeyInput" class="input" placeholder="hf_..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('hfKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Moonshot API Key</label><div class="key-input-row"><input type="password" id="moonshotKeyInput" class="input" placeholder="sk-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('moonshotKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>GitHub Token</label><div class="key-input-row"><input type="password" id="githubKeyInput" class="input" placeholder="ghp_..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('githubKeyInput')">👁</button></div></div>
-            <h4 class="mt-4" style="margin-bottom:12px;border-bottom:1px solid var(--card-border);padding-bottom:8px;">GLM-5 & Mammouth</h4>
-            <div class="form-group"><label>Zhipu AI Key (GLM-5)</label><div class="key-input-row"><input type="password" id="zhipuKeyInput" class="input" placeholder="sk-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('zhipuKeyInput')">👁</button></div></div>
-            <div class="form-group"><label>Mammouth AI Key</label><div class="key-input-row"><input type="password" id="mammouthKeyInput" class="input" placeholder="sk-..." /><button class="btn btn-sm" onclick="toggleKeyVisibility('mammouthKeyInput')">👁</button></div></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>⏰ Daily Automations</h3>
-          <p class="card-desc">Schedule recurring tasks for your agent.</p>
-          <div class="automations-list" id="automationsList"><p class="empty-state">Loading automations…</p></div>
-          <div class="automation-form mt-4">
-            <h4>+ New Automation</h4>
-            <div class="form-group mt-3"><label>Name</label><input type="text" id="autoNameInput" class="input" placeholder="e.g. Daily Briefing" /></div>
-            <div class="form-group"><label>Schedule (Cron)</label><input type="text" id="autoScheduleInput" class="input code-font" placeholder="0 8 * * *" value="0 8 * * *" /><small><a href="https://crontab.guru/" target="_blank" style="color:var(--primary)">Help with Cron</a></small></div>
-            <div class="form-group"><label>Agent Prompt</label><textarea id="autoPromptInput" class="input textarea" rows="3" placeholder="e.g. Look up the weather and send me a morning summary."></textarea></div>
-            <button class="btn" onclick="submitAutomation()">Schedule Automation</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>🔧 Tools</h3>
-          <p class="card-desc">Enable or disable agent tools.</p>
-          <div class="tools-list" id="toolsList"></div>
-        </div>
-      </section>
-
-      <!-- ══════════ MEMORY & KNOWLEDGE TAB ══════════ -->
-      <section class="tab-content" id="tab-memory">
-        <h2 class="tab-title">Memory & Knowledge</h2>
-        <p class="tab-subtitle">Vector semantic memory + Knowledge base RAG.</p>
-
-        <div class="card glow-card">
-          <h3>🧠 Semantic Memory</h3>
-          <p class="card-desc">Search and manage the agent's long-term vector memory.</p>
-          <div class="form-row">
-            <input type="text" id="memorySearchInput" class="input" placeholder="🔍 Search memories semantically…" style="flex:1" />
-            <button class="btn" onclick="searchMemory()">Search</button>
-          </div>
-          <div id="memoryResults" class="activity-feed mt-3">
-            <p class="empty-state">Enter a query to search memories…</p>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>📜 Soul.md Editor</h3>
-          <p class="card-desc">Define the core identity and static personality of your agent.</p>
-          <textarea class="input textarea code-font" id="soulEditor" rows="10" placeholder="Loading soul.md…"></textarea>
-          <button class="btn mt-3" id="saveSoulBtn" onclick="saveSoul()">Save Soul</button>
-        </div>
-
-        <div class="card">
-          <h3>📚 Knowledge Base</h3>
-          <p class="card-desc">Ingest documents for RAG queries. Supports TXT, PDF, MD, CSV.</p>
-          <div class="form-row">
-            <input type="text" id="kbQueryInput" class="input" placeholder="🔍 Ask the knowledge base…" style="flex:1" />
-            <button class="btn" onclick="queryKnowledgeBase()">Query</button>
-          </div>
-          <div id="kbResults" class="activity-feed mt-3">
-            <p class="empty-state">Enter a query to search the knowledge base…</p>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>🎤 Voice Configuration</h3>
-          <p class="card-desc">Control how Gravity Claw sounds during voice replies.</p>
-          <div class="slider-group">
-            <label>Enable Voice Processing</label>
-            <label class="switch"><input type="checkbox" id="voiceEnabledToggle" onchange="saveVoiceConfig()" /><span class="slider-toggle"></span></label>
-          </div>
-          <div class="slider-group">
-            <label>Speed: <span id="voiceSpeedVal">1.0</span>x</label>
-            <input type="range" min="0.5" max="2.0" step="0.1" value="1.0" id="voiceSpeedSlider" class="slider" oninput="document.getElementById('voiceSpeedVal').textContent=this.value" onchange="saveVoiceConfig()" />
-          </div>
-          <div class="slider-group">
-            <label>Pitch: <span id="voicePitchVal">0</span>%</label>
-            <input type="range" min="-100" max="100" step="1" value="0" id="voicePitchSlider" class="slider" oninput="document.getElementById('voicePitchVal').textContent=this.value" onchange="saveVoiceConfig()" />
-          </div>
-        </div>
-      </section>
-
-      <!-- ══════════ SECURITY TAB ══════════ -->
-      <section class="tab-content" id="tab-security">
-        <h2 class="tab-title">Security</h2>
-        <p class="tab-subtitle">ZeroClaw-inspired deny-by-default security hardening.</p>
-
-        <div class="card" style="border-left: 4px solid #ff3366; background: rgba(255, 51, 102, 0.05);">
-          <h3 style="color: #ff3366;">🚀 GOD MODE (Jailbreak)</h3>
-          <p class="card-desc">When enabled, this completely bypasses ALL security checks (blocklists, allowlists, prompt injection, and data exfiltration). Giving you absolute, unrestricted control over your agent.</p>
-          <div class="slider-group mt-3">
-            <label style="color: #ff3366; font-weight: 600;">Enable God Mode</label>
-            <label class="switch"><input type="checkbox" id="secJailbreakMode" /><span class="slider-toggle" style="background: rgba(255, 51, 102, 0.2);"></span></label>
-          </div>
-        </div>
-
-        <div class="card glow-card">
-          <h3>🔒 Command Allowlist</h3>
-          <p class="card-desc">Only commands in this list can be executed. Use <code>*</code> for allow-all.</p>
-          <textarea class="input textarea code-font" id="secAllowlist" rows="4" placeholder="Loading..."></textarea>
-          <small class="mt-2" style="color:var(--text-muted)">One command per line, or * for allow-all.</small>
-        </div>
-
-        <div class="card">
-          <h3>🚫 Command Blocklist</h3>
-          <p class="card-desc">Commands that are NEVER allowed, regardless of allowlist.</p>
-          <textarea class="input textarea code-font" id="secBlocklist" rows="4" placeholder="Loading..."></textarea>
-        </div>
-
-        <div class="card">
-          <h3>📂 Workspace Sandbox</h3>
-          <div class="slider-group">
-            <label>Restrict file access to workspace only</label>
-            <label class="switch"><input type="checkbox" id="secWorkspaceOnly" /><span class="slider-toggle"></span></label>
-          </div>
-          <div class="form-group"><label>Workspace Root</label><input type="text" id="secWorkspaceRoot" class="input code-font" /></div>
-          <div class="form-group"><label>Additional Allowed Paths (one per line)</label><textarea class="input textarea code-font" id="secAllowedPaths" rows="3"></textarea></div>
-        </div>
-
-        <div class="card">
-          <h3>⚠️ Approval Required Commands</h3>
-          <p class="card-desc">These commands require human approval before execution.</p>
-          <div class="slider-group">
-            <label>Enable Approval Mode</label>
-            <label class="switch"><input type="checkbox" id="secRequireApproval" /><span class="slider-toggle"></span></label>
-          </div>
-          <textarea class="input textarea code-font" id="secApprovalList" rows="3" placeholder="Loading..."></textarea>
-        </div>
-
-        <button class="btn btn-lg mt-3" onclick="saveSecurity()">💾 Save Security Config</button>
-      </section>
-
-      <!-- ══════════ MAC OPTIMIZER TAB ══════════ -->
-      <section id="tab-mac-optimizer" class="tab-content">
-        <h2 class="tab-title">Mac Optimizer</h2>
-        <p class="tab-subtitle">System utilities, junk scanner, storage offloader, smart macros.</p>
-
-        <div class="card">
-          <h3>💻 Live System Metrics</h3>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <div class="stat-badge" id="stat-cpu">CPU: Loading...</div>
-            <div class="stat-badge" id="stat-mem">RAM: Loading...</div>
-            <div class="stat-badge" id="stat-uptime">Uptime: Loading...</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>🧹 Junk & Malware Scanner</h3>
-          <p class="card-desc">Scan for leftover data, unused caches, and suspicious agents.</p>
-          <button class="btn" onclick="runJunkScan()">Scan Mac Now</button>
-          <div id="junkResults" class="activity-feed mt-3" style="display:none;max-height:200px;"><p>Scanning…</p></div>
-        </div>
-
-        <div class="card">
-          <h3>☁️ Intelligent Storage Offloader</h3>
-          <p class="card-desc">Find duplicates in Dropbox and reclaim local space safely.</p>
-          <button class="btn" style="background:linear-gradient(135deg,#0061ff,#00AEEF);" onclick="runDuplicateScan()">Analyze & Offload</button>
-          <div id="duplicateResults" class="activity-feed mt-3" style="display:none;max-height:200px;"><p>Analyzing…</p></div>
-        </div>
-
-        <div class="card">
-          <h3>🤖 AI Smart Macros</h3>
-          <p class="card-desc">Type what you want your Mac to do in plain English.</p>
-          <div style="display:flex;gap:10px;">
-            <input type="text" id="macroPrompt" class="input" placeholder="e.g. Empty trash and open Spotify" style="flex:1" onkeypress="if(event.key==='Enter')runMacro()">
-            <button class="btn" onclick="runMacro()">Execute</button>
-          </div>
-          <div id="macroResult" class="activity-feed mt-3" style="display:none;white-space:pre-wrap;font-family:monospace;"></div>
-        </div>
-
-        <div class="card">
-          <h3>⚙️ Running Processes</h3>
-          <button class="btn btn-sm mb-3" onclick="refreshProcesses()">🔄 Refresh</button>
-          <div style="overflow-x:auto;max-height:400px;">
-            <table class="process-table" id="processTable">
-              <thead><tr><th>PID</th><th>App</th><th>CPU %</th><th>Mem %</th><th>Actions</th></tr></thead>
-              <tbody><tr><td colspan="5">Loading…</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- ══════════ SYSTEM STATUS TAB ══════════ -->
-      <section class="tab-content" id="tab-status">
-        <h2 class="tab-title">System Status</h2>
-        <div class="status-grid">
-          <div class="card status-card"><div class="status-indicator online" id="botStatusIndicator"></div><h3>Telegram Bot</h3><p id="botStatusDetail">Checking…</p></div>
-          <div class="card status-card"><div class="status-indicator online" id="groqStatusIndicator"></div><h3>Groq LLM</h3><p id="groqStatusDetail">Connected</p></div>
-          <div class="card status-card"><div class="status-indicator online" id="ttsStatusIndicator"></div><h3>Voice (TTS/STT)</h3><p id="ttsStatusDetail">Available</p></div>
-          <div class="card status-card"><div class="status-indicator online" id="dashStatusIndicator"></div><h3>Dashboard</h3><p id="dashStatusDetail">Running</p></div>
-        </div>
-        <div class="card"><h3>System Info</h3>
-          <div class="info-grid">
-            <div class="info-item"><span class="info-label">Bot Username</span><span class="info-value" id="infoUsername">—</span></div>
-            <div class="info-item"><span class="info-label">Model</span><span class="info-value" id="infoModel">—</span></div>
-            <div class="info-item"><span class="info-label">Uptime</span><span class="info-value" id="infoUptime">—</span></div>
-            <div class="info-item"><span class="info-label">Errors Today</span><span class="info-value" id="infoErrors">—</span></div>
-          </div>
-        </div>
-        <div class="card"><h3>Hardware & OS</h3>
-          <div class="info-grid">
-            <div class="info-item"><span class="info-label">Platform</span><span class="info-value" id="specPlatform">—</span></div>
-            <div class="info-item"><span class="info-label">Architecture</span><span class="info-value" id="specArch">—</span></div>
-            <div class="info-item"><span class="info-label">CPU Cores</span><span class="info-value" id="specCpus">—</span></div>
-            <div class="info-item"><span class="info-label">CPU Model</span><span class="info-value" id="specCpuModel">—</span></div>
-            <div class="info-item"><span class="info-label">Total Memory</span><span class="info-value" id="specTotalMem">—</span></div>
-            <div class="info-item"><span class="info-label">Free Memory</span><span class="info-value" id="specFreeMem">—</span></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ══════════ CUSTOMIZE TAB ══════════ -->
-      <section class="tab-content" id="tab-customize">
-        <h2 class="tab-title">Customize</h2>
-        <div class="card">
-          <h3>🎨 Theme Colors</h3>
-          <div class="color-pickers">
-            <div class="form-group"><label>Primary Color</label><div class="color-row"><input type="color" id="primaryColorPicker" value="#ff69b4" class="color-picker" /><span class="color-hex" id="primaryHex">#ff69b4</span></div></div>
-            <div class="form-group"><label>Accent Color</label><div class="color-row"><input type="color" id="accentColorPicker" value="#ff1493" class="color-picker" /><span class="color-hex" id="accentHex">#ff1493</span></div></div>
-            <div class="form-group"><label>Background Color</label><div class="color-row"><input type="color" id="bgColorPicker" value="#0d0d1a" class="color-picker" /><span class="color-hex" id="bgHex">#0d0d1a</span></div></div>
-          </div>
-          <div class="preset-colors">
-            <h4>Quick Presets</h4>
-            <div class="preset-grid">
-              <button class="preset-btn" onclick="applyPreset('pink')" title="Pink Dream">💖</button>
-              <button class="preset-btn" onclick="applyPreset('lavender')" title="Lavender">💜</button>
-              <button class="preset-btn" onclick="applyPreset('ocean')" title="Ocean">🌊</button>
-              <button class="preset-btn" onclick="applyPreset('sunset')" title="Sunset">🌅</button>
-              <button class="preset-btn" onclick="applyPreset('midnight')" title="Midnight">🌙</button>
-              <button class="preset-btn" onclick="applyPreset('rose')" title="Rose Gold">🌸</button>
+        <section class="panel" id="panel-comms">
+          <article class="card chat-card">
+            <div class="card-head">
+              <h2>Agent Communication</h2>
+              <p class="muted">Direct command loop with run tracking</p>
             </div>
-          </div>
-        </div>
-        <div class="card">
-          <h3>✏️ Personalization</h3>
-          <div class="form-group"><label>Dashboard Name</label><input type="text" id="dashNameInput" class="input" value="Gravity Claw" /></div>
-          <div class="form-group"><label>Avatar Emoji</label><input type="text" id="avatarInput" class="input" value="🪐" maxlength="2" /></div>
-          <div class="form-group"><label>Font</label>
-            <select class="input" id="fontSelect">
-              <option value="'Inter', sans-serif">Inter (Default)</option>
-              <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
-              <option value="system-ui, sans-serif">System UI</option>
-            </select>
-          </div>
-          <button class="btn" onclick="saveCustomization()">Save Personalization</button>
-        </div>
-      </section>
-    </main>
 
+            <div id="chatLog" class="chat-log"></div>
+
+            <form id="chatForm" class="chat-form">
+              <input id="chatInput" class="input" type="text" placeholder="Ask, command, or delegate work..." />
+              <button class="btn" type="button" id="taskFromChatBtn">Create Task</button>
+              <button class="btn btn-accent" type="submit">Send</button>
+            </form>
+          </article>
+        </section>
+
+        <section class="panel" id="panel-controls">
+          <div class="card-row two-up">
+            <article class="card">
+              <div class="card-head">
+                <h2>Runtime Agent Controls</h2>
+                <button class="btn btn-accent btn-small" id="saveAgentControlsBtn">Apply</button>
+              </div>
+              <div class="toggle-grid" id="agentToggleGrid">
+                <label class="toggle-item"><input type="checkbox" id="toggle-schedulerEnabled" /> Scheduler</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-automationsEnabled" /> Automations</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-osGuardianEnabled" /> OS Guardian</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-deepCleanupEnabled" /> Deep Cleanup</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-researcherEnabled" /> Researcher</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-heartbeatEnabled" /> Heartbeat</label>
+                <label class="toggle-item"><input type="checkbox" id="toggle-agentChatEnabled" /> Chat Gateway</label>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h2>Model Control</h2>
+              </div>
+              <div class="stack-gap">
+                <select id="modelSelect" class="input"></select>
+                <button class="btn btn-accent" id="applyModelBtn">Set Active Model</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="card-row three-up">
+            <article class="card">
+              <div class="card-head"><h2>Tools</h2></div>
+              <div class="toggle-list" id="toolToggleList"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head"><h2>Providers</h2></div>
+              <div class="toggle-list" id="providerToggleList"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head"><h2>Skills</h2></div>
+              <div class="toggle-list" id="skillToggleList"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-monitor">
+          <div class="card-row two-up">
+            <article class="card">
+              <div class="card-head">
+                <h2>Run History</h2>
+                <button class="btn btn-ghost btn-small" id="refreshRunsBtn">Refresh</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Status</th><th>Kind</th><th>Title</th><th>When</th></tr>
+                  </thead>
+                  <tbody id="runTableBody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h2>System</h2>
+                <button class="btn btn-ghost btn-small" id="refreshSystemBtn">Refresh</button>
+              </div>
+              <div class="system-facts" id="systemFacts"></div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <h2>Activity Feed</h2>
+            </div>
+            <div class="list" id="activityList"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast-rack" id="toastRack"></div>
     <script src="app.js"></script>
   </body>
 </html>

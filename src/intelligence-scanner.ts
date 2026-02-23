@@ -1,5 +1,5 @@
 // ── Intelligence Scanner ─────────────────────────────────────────
-// Self-learning trend monitor — keeps ZeroGravityClaw's knowledge
+// Self-learning trend monitor — keeps ZeroZeroGravityClaw's knowledge
 // base updated on AI, tech, business, productivity, market trends,
 // mental health tech, viral content, and user-specific intel.
 

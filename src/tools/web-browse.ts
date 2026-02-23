@@ -31,7 +31,7 @@ export async function webSearch(args: Record<string, unknown>): Promise<string> 
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "GravityClaw/1.0 (Personal AI Agent)",
+        "User-Agent": "ZeroGravityClaw/1.0 (Personal AI Agent)",
         "Accept": "text/html,application/xhtml+xml,text/plain",
       },
       signal: AbortSignal.timeout(15000),
@@ -140,7 +140,7 @@ export async function webScrape(args: Record<string, unknown>): Promise<string> 
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "GravityClaw/1.0 (Personal AI Agent)",
+        "User-Agent": "ZeroGravityClaw/1.0 (Personal AI Agent)",
         "Accept": "text/html,application/xhtml+xml",
       },
       signal: AbortSignal.timeout(15000),

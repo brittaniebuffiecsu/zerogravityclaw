@@ -33,7 +33,7 @@ bot.use(async (ctx, next) => {
 bot.command("start", async (ctx) => {
   logActivity("system", "internal", "Bot /start command received");
   await ctx.reply(
-    "🪐 **Gravity Claw** is online.\n\n" +
+    "🪐 **ZeroZeroGravityClaw** is online.\n\n" +
     "I'm your personal AI agent. I can:\n" +
     "• 💬 Chat (text + voice)\n" +
     "• 🌐 Browse the web\n" +
@@ -55,7 +55,7 @@ bot.command("status", async (ctx) => {
   const hours = Math.floor(uptime / 3600);
   const mins = Math.floor((uptime % 3600) / 60);
   await ctx.reply(
-    `🪐 **Gravity Claw Status**\n\n` +
+    `🪐 **ZeroZeroGravityClaw Status**\n\n` +
     `• Model: \`${config.model}\`\n` +
     `• Uptime: ${hours}h ${mins}m\n` +
     `• Tools: 8 active\n` +
@@ -122,8 +122,24 @@ bot.on("message:text", async (ctx) => {
     const response = await runAgent(userMessage);
     logActivity("message", "outbound", response, { type: "text" });
     logConversation(userMessage, response);
+    
+    // 1. Send text response
     await sendTextResponse(ctx, response);
-    console.log(`  📤 Text response sent (${response.length} chars)`);
+    
+    // 2. Optional Voice Response (if enabled in settings)
+    const settings = getSettings();
+    if (settings.personality?.voice?.enabled) {
+      await ctx.replyWithChatAction("record_voice");
+      try {
+        const spokenText = response.replace(/\[[A-Z]+:[^\]]+\]/g, "").replace(/\*\*/g, "").replace(/\*/g, "");
+        const voiceBuffer = await synthesizeSpeech(spokenText);
+        await ctx.replyWithVoice(new InputFile(voiceBuffer, "response.mp3"));
+      } catch (err) {
+        console.warn("  ⚠️ Voice response failed:", err);
+      }
+    }
+    
+    console.log(`  📤 Response sent (${response.length} chars)`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`  ❌ Error: ${message}`);

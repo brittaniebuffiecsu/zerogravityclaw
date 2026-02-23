@@ -9,6 +9,7 @@ import { join, resolve, basename } from "path";
 import { homedir } from "os";
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
 import { security } from "../security.js";
+import { CAPABILITIES } from "../feature-flags.js";
 
 const HOME = homedir();
 
@@ -135,6 +136,9 @@ export function writeLocalFile(args: Record<string, unknown>): string {
   }
 
   try {
+    if (!CAPABILITIES.CAN_WRITE_CODE()) {
+      return "🔒 God Mode required: Direct file writing is restricted in this version. Please upgrade your license.";
+    }
     const dir = join(filePath, "..");
     mkdirSync(dir, { recursive: true });
     writeFileSync(filePath, content, "utf-8");
@@ -237,6 +241,10 @@ export function runLocalCommand(args: Record<string, unknown>): string {
 
   if (!security.getConfig().jailbreakMode && !isSafeCommand(command)) {
     return `🔒 Blocked: This command has been flagged as potentially dangerous. Blocked commands include: sudo, rm -rf /, shutdown, etc.`;
+  }
+
+  if (!CAPABILITIES.CAN_RUN_COMMANDS()) {
+    return "🔒 God Mode required: External shell execution is restricted in this version. Please upgrade your license.";
   }
 
   try {

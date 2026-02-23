@@ -11,6 +11,7 @@ import {
 } from "./agent-prompts.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { getSettings } from "./dashboard/settings.js";
+import { isGodModeAuthorized } from "./feature-flags.js";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -23,7 +24,7 @@ interface Subtask {
 }
 
 interface CoordinatorDecision {
-  mode: "solo" | "multi";
+  mode: "solo" | "multi" | "parallel-swarm";
   reasoning: string;
   subtasks: Subtask[];
 }
@@ -83,8 +84,8 @@ function resolveModel(requestedModel?: string): string {
   if (requestedModel && isModelUsable(requestedModel)) {
     return requestedModel;
   }
-  // Default fallback
-  return "llama-3.3-70b-versatile";
+  // Default fallback (Fast/Free)
+  return "llama-3.1-8b-instant";
 }
 
 // ── Coordinator ──────────────────────────────────────────────────
@@ -110,12 +111,43 @@ export async function analyzeTask(userMessage: string): Promise<CoordinatorDecis
     const decision = JSON.parse(jsonStr) as CoordinatorDecision;
 
     console.log(`  🧠 Decision: ${decision.mode} mode — ${decision.reasoning}`);
+    
+    // For normal multi mode
     if (decision.mode === "multi") {
+      if (!isGodModeAuthorized()) {
+        console.warn("  ⚠️ Multi-agent mode requested but 'God Mode' is not authorized. Falling back to solo.");
+        return { mode: "solo", reasoning: "Multi-agent requires Quantum Overdrive activation.", subtasks: [] };
+      }
       for (const s of decision.subtasks) {
         const model = resolveModel(s.model);
         s.model = model;
         console.log(`  📋 Subtask ${s.id}: "${s.title}" → 🎭 ${s.expertRole || "Generalist"} → 🤖 ${model}`);
       }
+    }
+
+    // For parallel-swarm mode (run the same prompt against multiple top-tier models)
+    if (decision.mode === "parallel-swarm") {
+      if (!isGodModeAuthorized()) {
+        console.warn("  ⚠️ Parallel Swarm requested but 'God Mode' is not authorized. Falling back to solo.");
+        return { mode: "solo", reasoning: "Parallel Swarm requires Quantum Overdrive activation.", subtasks: [] };
+      }
+      console.log(`  🌪️  Parallel Swarm Initiated! Sending to multiple models simultaneously...`);
+      const defaultSwarm = [
+        "anthropic/claude-3.5-sonnet",         // Cline / Claude
+        "moonshotai/kimi-k2",                  // Kimi
+        "glm-5",                               // Zhipu GLM-5
+        "deepseek/deepseek-r1:free",           // Reasoning
+        "llama-3.3-70b-versatile"              // Local/Fast Groq fallback
+      ];
+      
+      // Override subtasks to just be exact clones of the user's prompt but targeting different models
+      decision.subtasks = defaultSwarm.map((model, idx) => ({
+        id: idx + 1,
+        title: `Swarm Executor: ${model}`,
+        prompt: userMessage,
+        expertRole: "AI Specialist",
+        model: resolveModel(model)
+      }));
     }
 
     logActivity("system", "internal", `Coordinator: ${decision.mode} mode — ${decision.reasoning}`, {
@@ -135,7 +167,7 @@ export async function analyzeTask(userMessage: string): Promise<CoordinatorDecis
  * Run a worker agent on a specific subtask using its assigned expert role and model.
  */
 async function runWorker(subtask: Subtask, originalRequest: string): Promise<{ output: string; modelUsed: string }> {
-  const model = subtask.model || "llama-3.3-70b-versatile";
+  const model = subtask.model || "llama-3.1-8b-instant";
   const role = subtask.expertRole || "AI Specialist";
 
   console.log(`  👷 Worker ${subtask.id} starting: "${subtask.title}" as ${role} on ${model}`);
@@ -279,10 +311,22 @@ export async function runMultiAgent(userMessage: string): Promise<string> {
   }
 
   // Step 2: Run expert workers in parallel (each with their assigned model)
-  console.log(`\n  👷 Running ${decision.subtasks.length} expert workers in parallel…`);
+  console.log(`\n  👷 Running ${decision.subtasks.length} logic instances in parallel…`);
   const workerOutputs = await Promise.all(
     decision.subtasks.map((subtask) => runWorker(subtask, userMessage)),
   );
+
+  // If we are in parallel-swarm mode, we just want to extract the best ideas and synthesize immediately without revisions
+  if (decision.mode === "parallel-swarm") {
+      console.log(`\n  ✨ Synthesizing Parallel Swarm results…`);
+      const finalResponse = await synthesize(userMessage, workerOutputs.map((wo, i) => ({
+        subtask: decision.subtasks[i],
+        output: wo.output,
+        modelUsed: wo.modelUsed,
+        review: { approved: true, score: 10, feedback: "Swarm logic", improvements: "" }
+      })));
+      return finalResponse;
+  }
 
   // Step 3: Review each worker's output
   console.log(`\n  🔍 Reviewing ${decision.subtasks.length} outputs…`);

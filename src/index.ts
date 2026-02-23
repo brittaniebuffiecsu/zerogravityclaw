@@ -1,13 +1,19 @@
-// ── Gravity Claw — Entry Point ───────────────────────────────────
+// ── ZeroZeroGravityClaw — Entry Point ───────────────────────────────────
 // Boots the bot, starts the dashboard, initializes scheduler.
 
 import { config } from "./config.js";
 import { bot } from "./bot.js";
-import { createDashboardServer, updateSystemStatus } from "./dashboard/server.js";
+import { setupLegacyDashboard, updateSystemStatus } from "./dashboard/server.js";
+import { setupKimiDashboard } from "./dashboard-server/index.js";
+import express from "express";
+import { createServer } from "http";
 import { getSettings } from "./dashboard/settings.js";
 import { initScheduler } from "./scheduler.js";
 
 async function main() {
+  const settings = getSettings();
+  const activeModel = settings.model || config.model;
+
   console.log("┌─────────────────────────────────────┐");
   console.log("│     🪐  GRAVITY CLAW  v1.0.0        │");
   console.log("│     Lean • Secure • Local-first      │");
@@ -15,14 +21,26 @@ async function main() {
   console.log();
 
   // Show config (without secrets)
-  console.log(`  Model:          ${config.model}`);
+  console.log(`  Model:          ${activeModel}`);
   console.log(`  Max iterations: ${config.maxIterations}`);
   console.log(`  Allowed users:  ${config.allowedUserIds.join(", ")}`);
   console.log();
 
-  // Start the dashboard web server (Railway provides PORT, fallback to 3333 locally)
+  // Create the shared Unified Express App and HTTP Server
   const dashboardPort = Number(process.env.PORT) || 3333;
-  createDashboardServer(dashboardPort);
+  const app = express();
+  const server = createServer(app);
+  
+  try {
+    setupLegacyDashboard(app, server);
+    setupKimiDashboard(app, server);
+    
+    server.listen(dashboardPort, "0.0.0.0", () => {
+      console.log(`  ✅ Unified Hybrid Server running on ${dashboardPort}`);
+    });
+  } catch (error) {
+    console.error(`  ⚠️ Failed to mount hybrid server components: ${error}`);
+  }
 
   // Get bot info to confirm the token works
   const me = await bot.api.getMe();
@@ -35,7 +53,7 @@ async function main() {
   updateSystemStatus({
     botOnline: true,
     botUsername: me.username ?? "",
-    model: config.model,
+    model: activeModel,
   });
 
   console.log();

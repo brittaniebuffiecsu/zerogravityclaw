@@ -1,11 +1,17 @@
 # Dependencies
 node_modules/
+gravityclaw-desktop/node_modules/
 
 # Build output
 dist/
+gravityclaw-desktop/dist/
+gravityclaw-desktop/dist-electron/
 
 # Environment secrets
 .env
+.venv/
+venv/
+src/tts-server/venv/
 
 # OS files
 .DS_Store
@@ -17,6 +23,12 @@ Thumbs.db
 
 # Logs
 *.log
+.gravityclaw.pid
 
 # Local data (dashboard settings, activity logs)
 data/
+
+# Release artifacts
+*.zip
+*.dmg
+*.app/

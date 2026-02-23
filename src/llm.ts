@@ -9,6 +9,7 @@ import { config } from "./config.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { getSettings } from "./dashboard/settings.js";
 import { providerRegistry } from "./providers.js";
+import { getNextBestModel, recordFailure, recordSuccess } from "./llm/router.js";
 import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
@@ -122,15 +123,18 @@ Rules:
           modelToUse = parsed.selectedModel;
           console.log(`[Auto-Router] Selected optimal model for task: ${modelToUse}`);
         } else {
-           modelToUse = "llama-3.3-70b-versatile"; // Fallback to strong free
+           modelToUse = "llama-3.1-8b-instant"; // Fallback to fast free
         }
       }
     } catch (err) {
-      console.error("[Auto-Router] Failed to route request, falling back to Llama 3.3", err);
-      modelToUse = "llama-3.3-70b-versatile";
+      console.error("[Auto-Router] Failed to route request, falling back to Llama 3.1 8B", err);
+      modelToUse = "llama-3.1-8b-instant";
     }
   }
   // --- END AUTONOMOUS MODEL ROUTING ---
+
+  // Check router for active bans/limits and swap to the next best model instantly
+  modelToUse = getNextBestModel(modelToUse);
 
   let matchingProvider = null;
   let prefixKey = "";
@@ -138,25 +142,33 @@ Rules:
   // ── Provider Registry Resolution (ZeroClaw-inspired) ───────────
   // Try provider registry first — enables Ollama, llama.cpp, vLLM, Osaurus
   const registryMatch = providerRegistry.resolveProvider(modelToUse);
-  if (registryMatch && registryMatch.provider.isLocal) {
-    // Local provider — route directly via OpenAI-compatible API
+  if (registryMatch && (registryMatch.provider.isLocal || registryMatch.provider.id === 'groq')) {
+    // Local provider or native Groq  — route directly via OpenAI-compatible API
     const prov = registryMatch.provider;
-    const localApiKey = process.env[prov.apiKeyEnvVar] || "not-needed";
-    const client = getOpenAIClient(prov.id, prov.apiUrl, localApiKey);
-    if (client) {
-      try {
-        console.log(`  🏠 [${prov.name}] Using local model: ${registryMatch.model}`);
-        const response = await client.chat.completions.create({
-          model: registryMatch.model,
-          max_tokens: options.maxTokens ?? 4096,
-          messages: messages as any,
-          tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
-        });
-        return response as unknown as ChatCompletion;
-      } catch (localErr) {
-        console.warn(`  ⚠️ [${prov.name}] Local model failed, falling back...`, localErr);
-        // Fall through to cloud providers
-      }
+    const localApiKey = process.env[prov.apiKeyEnvVar] || config.groqApiKey || "not-needed";
+    if (prov.id === 'groq') {
+       // Just pass through to native groq client at bottom if we resolved to groq
+    } else {
+        const client = getOpenAIClient(prov.id, prov.apiUrl, localApiKey);
+        if (client) {
+          try {
+            console.log(`  🏠 [${prov.name}] Using local model: ${registryMatch.model}`);
+            const response = await client.chat.completions.create({
+              model: registryMatch.model,
+              max_tokens: options.maxTokens ?? 4096,
+              messages: messages as any,
+              tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
+            });
+            recordSuccess(modelToUse);
+            return response as unknown as ChatCompletion;
+          } catch (localErr: any) {
+            console.warn(`  ⚠️ [${prov.name}] Local model failed, falling back...`, localErr);
+            if (localErr.status === 429 || localErr.status >= 500) {
+              recordFailure(modelToUse);
+            }
+            // Fall through to cloud providers
+          }
+        }
     }
   }
 
@@ -186,7 +198,7 @@ Rules:
 
     const extraHeaders: Record<string, string> = url.includes("openrouter") ? {
       "HTTP-Referer": "https://github.com/gravityclaw",
-      "X-Title": "Gravity Claw",
+      "X-Title": "ZeroZeroGravityClaw",
     } : {};
 
     const client = getOpenAIClient("dynamic", url, apiKey, extraHeaders);
@@ -198,23 +210,41 @@ Rules:
         finalModelString = modelToUse.replace(prefixKey, "");
     }
 
-    const response = await client.chat.completions.create({
-      model: finalModelString,
-      max_tokens: options.maxTokens ?? 4096,
-      messages: messages as any,
-      tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
-    });
-    
-    return response as unknown as ChatCompletion;
+    try {
+      const response = await client.chat.completions.create({
+        model: finalModelString,
+        max_tokens: options.maxTokens ?? 4096,
+        messages: messages as any,
+        tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
+      });
+      
+      recordSuccess(modelToUse);
+      return response as unknown as ChatCompletion;
+    } catch (err: any) {
+      if (err.status === 429 || err.status >= 500) {
+        console.error(`[LLM Router] API Provider failed or rate limited for model ${modelToUse}. Registering strike.`);
+        recordFailure(modelToUse);
+      }
+      throw err;
+    }
   } else {
     // Native Groq (Models like llama-3.3-70b-versatile, mixtral-8x7b-32768)
-    const response = await groqClient.chat.completions.create({
-      model: modelToUse,
-      max_tokens: options.maxTokens ?? 4096,
-      messages,
-      tools: options.tools && options.tools.length > 0 ? options.tools : undefined,
-    });
+    try {
+      const response = await groqClient.chat.completions.create({
+        model: modelToUse,
+        max_tokens: options.maxTokens ?? 4096,
+        messages,
+        tools: options.tools && options.tools.length > 0 ? options.tools : undefined,
+      });
 
-    return response;
+      recordSuccess(modelToUse);
+      return response;
+    } catch (err: any) {
+      if (err.status === 429 || err.status >= 500) {
+        console.error(`[LLM Router] Groq rate limited for model ${modelToUse}. Registering strike.`);
+        recordFailure(modelToUse);
+      }
+      throw err;
+    }
   }
 }

@@ -1,14 +1,17 @@
+
 import puppeteer, { Browser, Page } from "puppeteer";
 
 let browserInstance: Browser | null = null;
 let activePage: Page | null = null;
 
 export const browser_action = {
-  name: "browser_action",
-  description: "Control a live, headless web browser to interact with dynamic web applications. You can navigate, click, type, scroll, and extract content from websites that require JavaScript rendering or logging in.",
-  parameters: {
-    type: "object",
-    properties: {
+  type: "function",
+  function: {
+    name: "browser_action",
+    description: "Control a live, headless web browser to interact with dynamic web applications. You can navigate, click, type, scroll, and extract content from websites that require JavaScript rendering or logging in.",
+    parameters: {
+      type: "object",
+      properties: {
       action: {
         type: "string",
         description: "The action to perform: 'goto', 'click', 'type', 'extract', 'scroll', 'close'",
@@ -27,7 +30,8 @@ export const browser_action = {
         description: "The text to type into the element (required if action is 'type')"
       }
     },
-    required: ["action"],
+      required: ["action"],
+    }
   },
   execute: async (args: Record<string, unknown>): Promise<string> => {
     const action = String(args.action);

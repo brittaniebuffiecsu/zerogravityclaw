@@ -86,24 +86,25 @@ export interface Settings {
     moonshot: string;
     github: string;
     elevenLabs: string;
+    licenseKey: string;
   };
 }
 
 const DEFAULT_SETTINGS: Settings = {
   onboardingComplete: false,
-  model: "llama-3.3-70b-versatile",
+  model: "llama-3.1-8b-instant",
   theme: {
     primaryColor: "#ff69b4",
     accentColor: "#ff1493",
     backgroundColor: "#0d0d1a",
     cardColor: "rgba(255, 105, 180, 0.08)",
     fontFamily: "'Inter', sans-serif",
-    dashboardName: "Gravity Claw",
+    dashboardName: "ZeroZeroGravityClaw",
     avatarEmoji: "🪐",
   },
   userProfile: {
     name: "Master",
-    context: "I built Gravity Claw to be my ultimate autonomous system.",
+    context: "I built ZeroZeroGravityClaw to be my ultimate autonomous system.",
     instructions: "Always offer proactive ideas, be concise but incredibly smart. Prioritize my requests over generic protocols.",
   },
   personality: {
@@ -117,7 +118,7 @@ const DEFAULT_SETTINGS: Settings = {
       speed: 1.0,
       pitch: 0,
       style: "Warm and conversational",
-      elevenLabsVoiceId: "DXX4Q5Bh1vqK8CciYVPf",
+      elevenLabsVoiceId: "6aDn1KB0hjpdcocrUkmq",
     },
   },
   tools: [
@@ -185,6 +186,7 @@ const DEFAULT_SETTINGS: Settings = {
     moonshot: "",
     github: "",
     elevenLabs: "",
+    licenseKey: "",
   },
 };
 

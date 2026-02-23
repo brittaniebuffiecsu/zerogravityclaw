@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Call Mode — ZeroZeroGravityClaw</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      body {
+        margin: 0;
+        height: 100vh;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: radial-gradient(circle at center, #1a1a2e 0%, #0d0d1a 100%);
+        color: var(--text-color);
+        font-family: 'Inter', sans-serif;
+      }
+      .nav-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        padding: 20px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .back-btn {
+        background: rgba(255,255,255,0.1);
+        color: white;
+        border: none;
+        padding: 8px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        text-decoration: none;
+        font-weight: 500;
+        transition: 0.2s;
+      }
+      .back-btn:hover {
+        background: rgba(255,255,255,0.2);
+      }
+      .orb-container {
+        position: relative;
+        width: 200px;
+        height: 200px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin-bottom: 40px;
+      }
+      .orb {
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--primary), var(--accent));
+        box-shadow: 0 0 40px var(--primary);
+        font-size: 5rem;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        transition: all 0.2s ease-out;
+        z-index: 10;
+        user-select: none;
+      }
+      .ripple {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        border: 2px solid var(--primary);
+        opacity: 0;
+        pointer-events: none;
+      }
+      @keyframes rippleEffect {
+        0% { width: 150px; height: 150px; opacity: 0.8; }
+        100% { width: 300px; height: 300px; opacity: 0; }
+      }
+      .orb.speaking .ripple {
+        animation: rippleEffect 1.5s infinite linear;
+      }
+      .orb.listening {
+        box-shadow: 0 0 80px #00ffcc;
+        background: linear-gradient(135deg, #00ffcc, #0099ff);
+      }
+      
+      .status-text {
+        font-size: 1.2rem;
+        font-weight: 500;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-bottom: 20px;
+        transition: 0.3s;
+      }
+      
+      .transcript-container {
+        width: 80%;
+        max-width: 600px;
+        min-height: 80px;
+        text-align: center;
+        font-size: 1.1rem;
+        line-height: 1.5;
+        color: rgba(255,255,255,0.8);
+        background: rgba(0,0,0,0.3);
+        padding: 20px;
+        border-radius: 12px;
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255,255,255,0.05);
+      }
+      
+      .push-to-talk-btn {
+        margin-top: 50px;
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.1);
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        color: white;
+        font-size: 2rem;
+        cursor: pointer;
+        outline: none;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        transition: 0.2s;
+        box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+      }
+      .push-to-talk-btn:hover {
+        background: rgba(255, 255, 255, 0.2);
+        transform: scale(1.05);
+      }
+      .push-to-talk-btn:active, .push-to-talk-btn.recording {
+        background: #ff3366;
+        border-color: #ff3366;
+        box-shadow: 0 0 30px rgba(255, 51, 102, 0.6);
+        transform: scale(0.95);
+      }
+      
+      .helper-text {
+        margin-top: 15px;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+      }
+
+    </style>
+  </head>
+  <body>
+    
+    <div class="nav-bar">
+      <a href="/" class="back-btn">← Exit Call</a>
+      <div style="color: var(--text-muted); font-size: 0.9rem;">Voice Call Mode (ElevenLabs)</div>
+    </div>
+    
+    <div class="status-text" id="statusMessage">Connecting...</div>
+
+    <div class="orb-container">
+      <div class="ripple"></div>
+      <div class="ripple" style="animation-delay: 0.5s;"></div>
+      <div class="ripple" style="animation-delay: 1.0s;"></div>
+      <div class="orb" id="avatarOrb">🪐</div>
+    </div>
+
+    <div class="transcript-container" id="transcriptBox">
+      Ready. Hold the microphone button below or hold Spacebar to speak.
+    </div>
+
+    <button class="push-to-talk-btn" id="pttBtn" title="Hold to talk">🎤</button>
+    <div class="helper-text">Hold SPACEBAR or tap the button to speak</div>
+
+    <script src="/call.js"></script>
+  </body>
+</html>
