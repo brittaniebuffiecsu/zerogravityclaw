@@ -9,6 +9,7 @@ import { join } from "path";
 
 const DATA_DIR = join(process.cwd(), "data");
 const PROVIDERS_FILE = join(DATA_DIR, "providers.json");
+const DEPRECATED_PROVIDER_MODELS = new Set<string>(["mixtral-8x7b-32768", "gemma2-9b-it"]);
 
 // ── Provider Definition ──────────────────────────────────────────
 
@@ -39,8 +40,6 @@ export const BUILTIN_PROVIDERS: LlmProvider[] = [
     models: [
       "llama-3.3-70b-versatile",
       "llama-3.1-8b-instant",
-      "mixtral-8x7b-32768",
-      "gemma2-9b-it",
     ],
     isLocal: false,
     enabled: true,
@@ -270,6 +269,24 @@ class ProviderRegistry {
   private providers: LlmProvider[] = [];
   private loaded = false;
 
+  private sanitizeProviderModels(): boolean {
+    let changed = false;
+    for (const provider of this.providers) {
+      const originalModels = Array.isArray(provider.models) ? provider.models : [];
+      const filtered = originalModels.filter((model) => !DEPRECATED_PROVIDER_MODELS.has(model));
+      if (filtered.length !== originalModels.length) {
+        provider.models = filtered;
+        changed = true;
+      }
+
+      if (provider.defaultModel && DEPRECATED_PROVIDER_MODELS.has(provider.defaultModel)) {
+        provider.defaultModel = provider.models[0];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   private load(): void {
     if (this.loaded) return;
     this.providers = [...BUILTIN_PROVIDERS];
@@ -290,6 +307,9 @@ class ProviderRegistry {
       } catch {
         // Ignore corrupt file
       }
+    }
+    if (this.sanitizeProviderModels()) {
+      this.save();
     }
     this.loaded = true;
   }

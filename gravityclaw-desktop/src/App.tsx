@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useWebSocket } from './hooks/useWebSocket';
 import { DashboardTab } from './components/tabs/DashboardTab';
+import { ControlCenterTab } from './components/tabs/ControlCenterTab';
 import { ChatTab } from './components/tabs/ChatTab';
 import { AgentsTab } from './components/tabs/AgentsTab';
 import { TasksTab } from './components/tabs/TasksTab';
@@ -14,14 +15,43 @@ import { GlassHeader } from './components/GlassHeader';
 import { GlassNav } from './components/GlassNav';
 import './styles/glassmorphism.css';
 
-type TabType = 'dashboard' | 'chat' | 'agents' | 'tasks' | 'mac' | 'automations' | 'money' | 'skills' | 'cline' | 'settings';
+type TabType = 'control' | 'dashboard' | 'chat' | 'agents' | 'tasks' | 'mac' | 'automations' | 'money' | 'skills' | 'cline' | 'settings';
 
 const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabType>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabType>('control');
   const ws = useWebSocket();
+  const activeAgents = ws.agents.filter(agent => agent.status === 'active' || agent.status === 'busy').length;
+  const pendingTasks = ws.tasks.filter(task => task.status === 'pending' || task.status === 'running').length;
+  const runningAutomations = ws.automations.filter(automation => automation.enabled).length;
+  const entitlements = ws.settings?.entitlements;
+
+  const tabLocks = React.useMemo<Partial<Record<TabType, string>>>(() => {
+    if (!entitlements) return {};
+
+    const getReason = (feature: string, label: string): string | undefined => {
+      if (entitlements.featureFlags?.[feature]) return undefined;
+      const reason = entitlements.lockedFeatures?.find(item => item.feature === feature)?.reason || 'Upgrade required.';
+      return `${label}: ${reason}`;
+    };
+
+    return {
+      agents: getReason('multi_agent', 'Agents'),
+      mac: getReason('desktop_automation', 'Mac Controls'),
+      automations: getReason('automations', 'Automations'),
+      skills: getReason('skill_control', 'Skills'),
+      cline: getReason('advanced_models', 'Cline')
+    };
+  }, [entitlements]);
+
+  React.useEffect(() => {
+    if (tabLocks[activeTab]) {
+      setActiveTab('settings');
+    }
+  }, [activeTab, tabLocks]);
 
   const renderTab = () => {
     switch (activeTab) {
+      case 'control': return <ControlCenterTab ws={ws} />;
       case 'dashboard': return <DashboardTab ws={ws} />;
       case 'chat': return <ChatTab ws={ws} />;
       case 'agents': return <AgentsTab ws={ws} />;
@@ -37,19 +67,37 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen mesh-bg text-white overflow-hidden relative">
-      {/* Mesh gradients are handled by mesh-bg class in CSS */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-pink-500/10 blur-[120px] animate-pulse-glow" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] rounded-full bg-yellow-400/10 blur-[120px] animate-pulse-glow" style={{ animationDelay: '1.5s' }} />
-        <div className="absolute top-[30%] left-[40%] w-[30%] h-[30%] rounded-full bg-purple-500/10 blur-[100px] animate-pulse-glow" style={{ animationDelay: '3s' }} />
-      </div>
-      <div className="relative z-10 flex flex-col h-screen">
-        <GlassHeader connected={ws.connected} />
-        <GlassNav activeTab={activeTab} onTabChange={setActiveTab} />
-        <main className="flex-1 overflow-hidden p-4 pt-6 z-10 relative">
-          <div className="h-full overflow-y-auto rounded-3xl pb-20">{renderTab()}</div>
-        </main>
+    <div className="zgc-app mesh-bg">
+      <div className="zgc-shell">
+        <aside className="zgc-sidebar">
+          <section className="zgc-brand-panel">
+            <p className="kicker-text">AI Agent Studio</p>
+            <h1 className="gradient-text">ZeroGravityClaw</h1>
+            <p className="zgc-brand-copy">Adaptive command stack for planning, execution, and autonomous operations.</p>
+            <div className="zgc-mini-metrics">
+              <div className="zgc-mini-metric">
+                <span>Agents</span>
+                <strong className="kpi-mono">{activeAgents.toString().padStart(2, '0')}</strong>
+              </div>
+              <div className="zgc-mini-metric">
+                <span>Queue</span>
+                <strong className="kpi-mono">{pendingTasks.toString().padStart(2, '0')}</strong>
+              </div>
+              <div className="zgc-mini-metric">
+                <span>Flows</span>
+                <strong className="kpi-mono">{runningAutomations.toString().padStart(2, '0')}</strong>
+              </div>
+            </div>
+          </section>
+          <GlassNav activeTab={activeTab} onTabChange={setActiveTab} tabLocks={tabLocks} />
+        </aside>
+
+        <section className="zgc-workspace">
+          <GlassHeader connected={ws.connected} activeTab={activeTab} activeAgents={activeAgents} pendingTasks={pendingTasks} />
+          <main className="zgc-main">
+            <div className="zgc-main-scroll">{renderTab()}</div>
+          </main>
+        </section>
       </div>
     </div>
   );

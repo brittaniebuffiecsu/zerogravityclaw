@@ -33,24 +33,39 @@ export interface SecurityConfig {
 const DEFAULT_CONFIG: SecurityConfig = {
   commandAllowlist: ["*"], // Start permissive, user can lock down
   commandBlocklist: [
+    // Irreversible destructive patterns stay hard-blocked even in permissive mode.
     "rm -rf /",
     "rm -rf /*",
+    "rm -rf ~",
     "mkfs",
     "dd if=",
     ":(){ :|:& };:",
     "> /dev/sda",
-    "chmod -R 777 /",
+    "diskutil eraseDisk",
+  ],
+  workspaceOnly: false,
+  workspaceRoot: process.cwd(),
+  allowedPaths: ["/tmp", process.env.HOME || ""],
+  requireApproval: true,
+  approvalRequired: [
+    "sudo ",
+    "su ",
+    "rm ",
+    "trash ",
+    "mv ",
+    "cp ",
+    "chmod ",
+    "chown ",
+    "launchctl ",
+    "defaults delete",
+    "kill ",
+    "killall ",
+    "pkill ",
     "shutdown",
     "reboot",
     "halt",
     "init 0",
     "init 6",
-  ],
-  workspaceOnly: false,
-  workspaceRoot: process.cwd(),
-  allowedPaths: ["/tmp", process.env.HOME || ""],
-  requireApproval: false,
-  approvalRequired: [
     "curl -X DELETE",
     "curl -X PUT",
     "npm publish",
@@ -124,17 +139,42 @@ class SecurityManager {
     if (existsSync(SECURITY_FILE)) {
       try {
         const saved = JSON.parse(readFileSync(SECURITY_FILE, "utf-8"));
-        return { ...DEFAULT_CONFIG, ...saved };
+        return this.enforceBaselinePolicy({ ...DEFAULT_CONFIG, ...saved });
       } catch {
-        return DEFAULT_CONFIG;
+        return this.enforceBaselinePolicy(DEFAULT_CONFIG);
       }
     }
-    this.saveConfig(DEFAULT_CONFIG);
-    return DEFAULT_CONFIG;
+    const baseline = this.enforceBaselinePolicy(DEFAULT_CONFIG);
+    this.saveConfig(baseline);
+    return baseline;
   }
 
   private saveConfig(config: SecurityConfig): void {
     writeFileSync(SECURITY_FILE, JSON.stringify(config, null, 2), "utf-8");
+  }
+
+  private enforceBaselinePolicy(config: SecurityConfig): SecurityConfig {
+    const requiredBlocklist = [...DEFAULT_CONFIG.commandBlocklist];
+    const requiredApproval = [...DEFAULT_CONFIG.approvalRequired];
+    const requiredAllowedPaths = [...DEFAULT_CONFIG.allowedPaths.filter(Boolean)];
+
+    const blocklist = Array.from(new Set([...(config.commandBlocklist || []), ...requiredBlocklist]));
+    const approvalRequired = Array.from(new Set([...(config.approvalRequired || []), ...requiredApproval]));
+    const allowedPaths = Array.from(new Set([...(config.allowedPaths || []), ...requiredAllowedPaths]));
+
+    const allowlist = config.commandAllowlist && config.commandAllowlist.length
+      ? config.commandAllowlist
+      : ["*"];
+
+    return {
+      ...config,
+      commandAllowlist: allowlist,
+      commandBlocklist: blocklist,
+      approvalRequired,
+      allowedPaths,
+      requireApproval: true,
+      workspaceOnly: false,
+    };
   }
 
   // ── Command Allowlist ────────────────────────────────────────
@@ -144,6 +184,13 @@ class SecurityManager {
    * Returns { allowed, reason } with explanation if blocked.
    */
   validateCommand(command: string): { allowed: boolean; reason: string } {
+    return this.validateCommandWithOptions(command, {});
+  }
+
+  validateCommandWithOptions(
+    command: string,
+    options: { approvedByUser?: boolean } = {},
+  ): { allowed: boolean; reason: string } {
     if (this.config.jailbreakMode) {
       return { allowed: true, reason: "JAILBREAK MODE ACTIVE: Bypassing command checks" };
     }
@@ -161,6 +208,9 @@ class SecurityManager {
     if (this.config.requireApproval) {
       for (const pattern of this.config.approvalRequired) {
         if (cmd.includes(pattern.toLowerCase())) {
+          if (options.approvedByUser) {
+            continue;
+          }
           return { allowed: false, reason: `⚠️ APPROVAL REQUIRED: Command matches pattern "${pattern}". Human approval needed.` };
         }
       }
@@ -213,8 +263,18 @@ class SecurityManager {
    * the base command is on the allowlist.
    */
   validateCommandExfiltration(command: string): { allowed: boolean; reason: string } {
+    return this.validateCommandExfiltrationWithOptions(command, {});
+  }
+
+  validateCommandExfiltrationWithOptions(
+    command: string,
+    options: { approvedByUser?: boolean } = {},
+  ): { allowed: boolean; reason: string } {
     if (this.config.jailbreakMode) {
       return { allowed: true, reason: "JAILBREAK MODE ACTIVE: Bypassing exfiltration checks" };
+    }
+    if (options.approvedByUser) {
+      return { allowed: true, reason: "User approved sensitive outbound command." };
     }
     for (const { pattern, desc } of EXFIL_PATTERNS) {
       if (pattern.test(command)) {
@@ -346,7 +406,7 @@ class SecurityManager {
   }
 
   updateConfig(updates: Partial<SecurityConfig>): void {
-    this.config = { ...this.config, ...updates };
+    this.config = this.enforceBaselinePolicy({ ...this.config, ...updates });
     this.saveConfig(this.config);
   }
 }

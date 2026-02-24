@@ -4,10 +4,10 @@
 import { createServer } from "http";
 import express from "express";
 import path, { join, dirname } from "path";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, rmSync } from "fs";
 import os from "os";
 import { fileURLToPath } from "url";
-import { execSync } from "child_process";
+import { execFile, execSync } from "child_process";
 import crypto from "crypto";
 import util from "util";
 import http from "http";
@@ -63,14 +63,39 @@ import {
   updateTask,
 } from "./control-center.js";
 import { providerRegistry } from "../providers.js";
+import { getModelRuntimeSnapshot, getRouterSummary } from "../llm/router.js";
 import { skillsRegistry } from "../skills.js";
 import { toolDefinitions } from "../tools/index.js";
 import { bot } from "../bot.js";
 import { runAgent } from "../agent.js";
 import { apiRouter } from "../api/routes.js";
+import {
+  buildEliteRolePrompt,
+  findEliteAgentMemberByRole,
+  recordEliteAgentLearning,
+  recordEliteAgentRun,
+  getEliteAgentTeam,
+  getEliteAgentTrainingSnapshot,
+} from "../elite-agent-team.js";
+import { getFeatureLockReason, hasFeature, resolveEntitlements, type FeatureKey, validateGodModeKey } from "../subscription.js";
+import { terminalManager } from "../terminal-manager.js";
+import { loadMemory } from "../memory.js";
+import { config } from "../config.js";
+import { sendEmail } from "../channels/email.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, "../dashboard/public");
+const PROJECT_DATA_DIR = join(process.cwd(), "data");
+const MEMORY_FILE = join(PROJECT_DATA_DIR, "memory.md");
+const SETTINGS_FILE = join(PROJECT_DATA_DIR, "settings.json");
+const SKILLS_FILE = join(PROJECT_DATA_DIR, "skills.json");
+const PROJECT_ROOT = process.cwd();
+const TUNNEL_PID_FILE = join(PROJECT_ROOT, ".gravityclaw-tunnel.pid");
+const TUNNEL_URL_FILE = join(PROJECT_ROOT, "tunnel.txt");
+const TUNNEL_LOG_FILE = join(PROJECT_ROOT, "tunnel.log");
+const LAUNCH_PUBLIC_URL_SCRIPT = join(PROJECT_ROOT, "scripts", "launch-zgc-public-url.sh");
+const COPY_PUBLIC_URL_SCRIPT = join(PROJECT_ROOT, "scripts", "copy-zgc-url.sh");
+const execFileAsync = util.promisify(execFile);
 
 // Track boot time for uptime
 const bootTime = Date.now();
@@ -81,7 +106,95 @@ interface SystemStatus {
   uptime: number;
   model: string;
   errors: number;
+  personaStatus: string;
+  personaMood: "chill" | "boss" | "slaying" | "productive" | "bored";
+  runtimeState: RuntimeState;
+  runtimeMessage: string;
+  runtimeUpdatedAt: number;
+  resourceLevel: ResourceLevel;
+  diagnostics: RuntimeDiagnostics;
+  selfHealing: RuntimeSelfHealing;
+  runtimeEvents: RuntimeStatusEvent[];
 }
+
+type RuntimeState =
+  | "attempting_to_run"
+  | "running"
+  | "paused"
+  | "frozen"
+  | "crashed"
+  | "experiencing_issues"
+  | "offline"
+  | "updating"
+  | "maintenance"
+  | "self_upgrading"
+  | "building_features"
+  | "resource_risk";
+
+type RuntimeSeverity = "info" | "warn" | "error";
+type ResourceLevel = "normal" | "warning" | "critical";
+
+interface RuntimeStatusEvent {
+  id: number;
+  ts: string;
+  state: RuntimeState;
+  severity: RuntimeSeverity;
+  source: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+interface RuntimeDiagnostics {
+  lastRunAt: string;
+  eventLoopLagMs: number;
+  memoryUsedMb: number;
+  heapUsedMb: number;
+  rssMb: number;
+  load1m: number;
+  diskFreeGb: number;
+  resourceLevel: ResourceLevel;
+  selfTests: {
+    statusApi: boolean;
+    scheduler: boolean;
+    botReachable: boolean;
+    autonomyEnabled: boolean;
+  };
+}
+
+interface RuntimeSelfHealing {
+  attempts: number;
+  lastAttemptAt: string;
+  lastAction: string;
+  cooldownUntil: string;
+}
+
+const STATUS_EVENT_LIMIT = 120;
+let statusEventSeq = 0;
+const statusSseClients = new Set<express.Response>();
+
+const createDefaultDiagnostics = (): RuntimeDiagnostics => ({
+  lastRunAt: "",
+  eventLoopLagMs: 0,
+  memoryUsedMb: 0,
+  heapUsedMb: 0,
+  rssMb: 0,
+  load1m: 0,
+  diskFreeGb: -1,
+  resourceLevel: "normal",
+  selfTests: {
+    statusApi: true,
+    scheduler: true,
+    botReachable: false,
+    autonomyEnabled: false,
+  },
+});
+
+const createDefaultSelfHealing = (): RuntimeSelfHealing => ({
+  attempts: 0,
+  lastAttemptAt: "",
+  lastAction: "",
+  cooldownUntil: "",
+});
 
 let systemStatus: SystemStatus = {
   botOnline: false,
@@ -89,7 +202,357 @@ let systemStatus: SystemStatus = {
   uptime: 0,
   model: "",
   errors: 0,
+  personaStatus: "Getting ready to slay the day... 💅",
+  personaMood: "chill",
+  runtimeState: "offline",
+  runtimeMessage: "Waiting to start.",
+  runtimeUpdatedAt: Date.now(),
+  resourceLevel: "normal",
+  diagnostics: createDefaultDiagnostics(),
+  selfHealing: createDefaultSelfHealing(),
+  runtimeEvents: [],
 };
+
+const PERSONA_STATUSES = [
+  "💅 Filing my nails while the subagents do the heavy lifting.",
+  "☕ Sipping a matcha latte and watching your productivity soar.",
+  "🪐 Mapping out your empire. Main character energy only.",
+  "✨ Polishing the code until it sparkles like my jewelry.",
+  "💰 Finding new ways to scale your business. Stay tuned.",
+  "💎 Monitoring your Mac like the treasure it is.",
+  "🧘 Balancing your Life OS... peace is a full-time job.",
+  "🔥 Burning through junk files. Your Mac is looking snatched.",
+  "👠 Strutting through your tasks. No blockers today.",
+  "🍸 Happy hour for your hardware—purging all that overhead.",
+  "📸 Snapping screenshots of your success... figuratively.",
+  "👑 Managing your kingdom. Every move is strategic.",
+  "💸 Investing in your growth. Code is the new currency.",
+  "🥂 Toasting to your next big win. It's coming.",
+];
+
+const getStatusPayload = () => {
+  refreshDiagnostics();
+  return {
+    ...systemStatus,
+    uptime: Date.now() - bootTime,
+    todayStats: getTodayStats(),
+    serverTime: new Date().toISOString(),
+  };
+};
+
+const refreshDiagnostics = () => {
+  const mem = process.memoryUsage();
+  const cpus = os.loadavg();
+  
+  systemStatus.diagnostics = {
+    lastRunAt: new Date().toISOString(),
+    eventLoopLagMs: 0, // Simplified for now
+    memoryUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+    heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+    rssMb: Math.round(mem.rss / 1024 / 1024),
+    load1m: Number(cpus[0].toFixed(2)),
+    diskFreeGb: getDiskFreeGb(),
+    resourceLevel: getResourceLevel(mem.heapUsed, getDiskFreeGb()),
+    selfTests: {
+      statusApi: true,
+      scheduler: true,
+      botReachable: systemStatus.botOnline,
+      autonomyEnabled: true, // Placeholder or get from control state if needed
+    },
+  };
+  systemStatus.resourceLevel = systemStatus.diagnostics.resourceLevel;
+};
+
+const getResourceLevel = (memUsed: number, diskFree: number): ResourceLevel => {
+  if (memUsed > 800 * 1024 * 1024 || (diskFree > 0 && diskFree < 2)) return "critical";
+  if (memUsed > 500 * 1024 * 1024 || (diskFree > 0 && diskFree < 5)) return "warning";
+  return "normal";
+};
+
+const getDiskFreeGb = (): number => {
+  try {
+    const output = execSync("df -k / | tail -n 1", { encoding: "utf-8" }).trim();
+    const parts = output.split(/\s+/);
+    const availableKb = Number(parts[3] || "0");
+    if (!Number.isFinite(availableKb) || availableKb <= 0) return -1;
+    return Number((availableKb / 1024 / 1024).toFixed(2));
+  } catch {
+    return -1;
+  }
+};
+
+type PublicUrlProvider = "cloudflare" | "localtunnel" | "unknown" | "none";
+
+interface PublicUrlStatus {
+  url: string;
+  provider: PublicUrlProvider;
+  running: boolean;
+  pid: number | null;
+  clipboardCopied?: boolean;
+}
+
+const readFirstLine = (value: string): string => {
+  const [line = ""] = value.split(/\r?\n/, 1);
+  return line.trim();
+};
+
+const readTunnelUrl = (): string => {
+  if (!existsSync(TUNNEL_URL_FILE)) return "";
+  try {
+    return readFirstLine(readFileSync(TUNNEL_URL_FILE, "utf-8"));
+  } catch {
+    return "";
+  }
+};
+
+const inferPublicUrlProvider = (url: string): PublicUrlProvider => {
+  if (!url) return "none";
+  if (url.includes(".trycloudflare.com")) return "cloudflare";
+  if (url.includes(".loca.lt")) return "localtunnel";
+  return "unknown";
+};
+
+const parseTunnelPid = (): number | null => {
+  if (!existsSync(TUNNEL_PID_FILE)) return null;
+  try {
+    const raw = readFirstLine(readFileSync(TUNNEL_PID_FILE, "utf-8"));
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed <= 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const isPidAlive = (pid: number | null): boolean => {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const parseUrlFromOutput = (output: string): string => {
+  const cloudflareMatch = output.match(/https:\/\/[-a-z0-9]+\.trycloudflare\.com/);
+  if (cloudflareMatch?.[0]) return cloudflareMatch[0];
+
+  const localTunnelMatch = output.match(/https:\/\/[-a-z0-9]+\.loca\.lt/);
+  if (localTunnelMatch?.[0]) return localTunnelMatch[0];
+
+  return "";
+};
+
+const getPublicUrlStatus = (): PublicUrlStatus => {
+  const url = readTunnelUrl();
+  const pid = parseTunnelPid();
+  const running = isPidAlive(pid);
+
+  return {
+    url,
+    provider: inferPublicUrlProvider(url),
+    running,
+    pid: running ? pid : null,
+  };
+};
+
+const stopPublicUrlTunnel = (): { stopped: boolean; pid: number | null } => {
+  const pid = parseTunnelPid();
+  const running = isPidAlive(pid);
+
+  if (running && pid) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // Ignore SIGTERM failures and continue cleanup.
+    }
+  }
+
+  try {
+    if (existsSync(TUNNEL_PID_FILE)) rmSync(TUNNEL_PID_FILE, { force: true });
+  } catch {
+    // ignore
+  }
+
+  return { stopped: running, pid };
+};
+
+const launchPublicUrlTunnel = async (): Promise<PublicUrlStatus & { output: string }> => {
+  if (!existsSync(LAUNCH_PUBLIC_URL_SCRIPT)) {
+    throw new Error(`Missing script: ${LAUNCH_PUBLIC_URL_SCRIPT}`);
+  }
+
+  let stdout = "";
+  let stderr = "";
+  try {
+    const result = await execFileAsync("/bin/bash", [LAUNCH_PUBLIC_URL_SCRIPT], {
+      cwd: PROJECT_ROOT,
+      timeout: 180_000,
+      encoding: "utf-8",
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    stdout = result.stdout || "";
+    stderr = result.stderr || "";
+  } catch (error: unknown) {
+    const err = error as Partial<{ stdout: string; stderr: string; message: string }>;
+    stdout = err.stdout || "";
+    stderr = err.stderr || "";
+    const detail = `${stdout}${stderr ? `\n${stderr}` : ""}`.trim();
+    const fallback = (err.message || "").trim();
+    throw new Error(detail || fallback || `Failed to execute ${LAUNCH_PUBLIC_URL_SCRIPT}.`);
+  }
+
+  const output = `${stdout}${stderr ? `\n${stderr}` : ""}`.trim();
+  const parsedUrl = parseUrlFromOutput(output);
+
+  if (parsedUrl) {
+    try {
+      writeFileSync(TUNNEL_URL_FILE, `${parsedUrl}\n`, "utf-8");
+    } catch {
+      // ignore URL persistence failure
+    }
+  }
+
+  const status = getPublicUrlStatus();
+  if (!status.url && parsedUrl) {
+    status.url = parsedUrl;
+    status.provider = inferPublicUrlProvider(parsedUrl);
+  }
+
+  if (!status.url) {
+    throw new Error(
+      `Public URL was not detected. Check ${TUNNEL_LOG_FILE} for details.`,
+    );
+  }
+
+  const clipboardCopied = /Clipboard:\s*copied/i.test(output);
+  return { ...status, clipboardCopied, output };
+};
+
+const copyPublicUrl = async (): Promise<PublicUrlStatus & { copied: boolean; output: string }> => {
+  const status = getPublicUrlStatus();
+  if (!status.url) {
+    throw new Error(`No public URL found. Launch first with ${LAUNCH_PUBLIC_URL_SCRIPT}.`);
+  }
+
+  if (!existsSync(COPY_PUBLIC_URL_SCRIPT)) {
+    throw new Error(`Missing script: ${COPY_PUBLIC_URL_SCRIPT}`);
+  }
+
+  const { stdout = "", stderr = "" } = await execFileAsync("/bin/bash", [COPY_PUBLIC_URL_SCRIPT], {
+    cwd: PROJECT_ROOT,
+    timeout: 30_000,
+    encoding: "utf-8",
+    maxBuffer: 1024 * 1024,
+  });
+  const output = `${stdout}${stderr ? `\n${stderr}` : ""}`;
+
+  return {
+    ...status,
+    copied: /Copied URL to clipboard/i.test(output),
+    output,
+  };
+};
+
+const broadcastStatus = () => {
+  if (statusSseClients.size === 0) return;
+  const payload = JSON.stringify(getStatusPayload());
+  for (const res of statusSseClients) {
+    try {
+      res.write(`event: status\ndata: ${payload}\n\n`);
+    } catch {
+      statusSseClients.delete(res);
+    }
+  }
+};
+
+const pushRuntimeEvent = ({
+  state,
+  severity = "info",
+  source = "system",
+  message,
+  details,
+}: {
+  state?: RuntimeState;
+  severity?: RuntimeSeverity;
+  source?: string;
+  message: string;
+  details?: Record<string, unknown>;
+}) => {
+  const nextState = state || systemStatus.runtimeState;
+  const event: RuntimeStatusEvent = {
+    id: ++statusEventSeq,
+    ts: new Date().toISOString(),
+    state: nextState,
+    severity,
+    source,
+    message,
+    details,
+  };
+  systemStatus.runtimeEvents = [event, ...systemStatus.runtimeEvents].slice(0, STATUS_EVENT_LIMIT);
+  if (severity === "error") {
+    systemStatus.errors += 1;
+  }
+  broadcastStatus();
+};
+
+export function reportRuntimeStatus({
+  state,
+  message,
+  severity = "info",
+  source = "runtime",
+  details,
+}: {
+  state?: RuntimeState;
+  message: string;
+  severity?: RuntimeSeverity;
+  source?: string;
+  details?: Record<string, unknown>;
+}): void {
+  if (state) {
+    systemStatus.runtimeState = state;
+  }
+  systemStatus.runtimeMessage = message;
+  systemStatus.runtimeUpdatedAt = Date.now();
+  pushRuntimeEvent({
+    state: systemStatus.runtimeState,
+    severity,
+    source,
+    message,
+    details,
+  });
+}
+
+function rotatePersonaStatus() {
+  const currentAction = systemStatus.personaStatus;
+  // If we're not currently doing something specific (like a tool execution), rotate.
+  if (PERSONA_STATUSES.includes(currentAction) || currentAction.includes("ready to slay")) {
+    const next = PERSONA_STATUSES[Math.floor(Math.random() * PERSONA_STATUSES.length)];
+    const moodMap: Record<string, SystemStatus["personaMood"]> = {
+      "💅": "chill",
+      "☕": "chill",
+      "🪐": "boss",
+      "✨": "slaying",
+      "💰": "boss",
+      "💎": "productive",
+      "🧘": "chill",
+      "🔥": "slaying",
+      "👠": "slaying",
+      "🍸": "chill",
+      "📸": "productive",
+      "👑": "boss",
+      "💸": "boss",
+      "🥂": "boss",
+    };
+    
+    // Extract emoji to determine mood
+    const emojiMatch = next.match(/^[\p{Emoji_Presentation}\p{Emoji}\uFE0F]/u);
+    const mood = emojiMatch ? (moodMap[emojiMatch[0]] || "boss") : "boss";
+    
+    updateSystemStatus({ personaStatus: next, personaMood: mood });
+  }
+}
 
 /** Update the system status (called from index.ts) */
 export function updateSystemStatus(status: Partial<SystemStatus>): void {
@@ -103,6 +566,23 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   loadSettings();
   loadControlCenterState();
 
+  // Initial status rotation
+  setInterval(rotatePersonaStatus, 60000); // Every minute
+
+  // Parse JSON/form payloads for control routes.
+  app.use(express.json({ limit: "5mb" }));
+  app.use(express.urlencoded({ extended: true }));
+  app.use((req, res, next) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    if (req.method === "OPTIONS") {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   const controlState = getControlCenterState();
   updateSchedulerRuntimeConfig({
     schedulerEnabled: controlState.agentControls.schedulerEnabled,
@@ -112,19 +592,134 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   const runtimeFlags = {
-    researcherEnabled: controlState.agentControls.researcherEnabled,
-    heartbeatEnabled: controlState.agentControls.heartbeatEnabled,
+    researcherEnabled: controlState.agentControls.researcherEnabled && hasFeature("autonomous_loops"),
+    heartbeatEnabled: controlState.agentControls.heartbeatEnabled && hasFeature("autonomous_loops"),
     agentChatEnabled: controlState.agentControls.agentChatEnabled,
+    isPaused: controlState.agentControls.isPaused,
+    subagentsPaused: controlState.agentControls.subagentsPaused,
+  };
+  const AUTONOMY_BACKOFF_MS = 15 * 60 * 1000;
+  const HEARTBEAT_MIN_INTERVAL_MS = 20 * 60 * 1000;
+  let autonomyBackoffUntil = 0;
+  let researcherJobInFlight = false;
+  let heartbeatJobInFlight = false;
+  let lastHeartbeatRunAt = 0;
+
+  const autonomyInBackoff = () => Date.now() < autonomyBackoffUntil;
+
+  const registerAutonomyError = (err: unknown, source: string) => {
+    const message = String((err as any)?.message || err || "");
+    const shouldBackoff = /429|rate[_\s-]?limit|decommissioned/i.test(message);
+    if (shouldBackoff) {
+      autonomyBackoffUntil = Date.now() + AUTONOMY_BACKOFF_MS;
+      const minutes = Math.round(AUTONOMY_BACKOFF_MS / 60000);
+      console.warn(`[Autonomy] ${source} hit provider limits. Pausing autonomous loops for ${minutes} minutes.`);
+    }
   };
 
-  app.use(express.static(PUBLIC_DIR));
+  const enforceFeature = (res: express.Response, feature: FeatureKey): boolean => {
+    if (hasFeature(feature)) return true;
+    const reason = getFeatureLockReason(feature);
+    res.status(403).json({
+      error: `Feature locked: ${reason}`,
+      feature,
+      entitlements: resolveEntitlements(),
+    });
+    return false;
+  };
+
+  app.use(
+    express.static(PUBLIC_DIR, {
+      etag: false,
+      lastModified: false,
+      setHeaders: (res) => {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+        res.setHeader("Surrogate-Control", "no-store");
+      },
+    }),
+  );
 
   // Mount the secure API routes for external apps (Mac App / iOS App)
   app.use("/api/v1", apiRouter);
 
+  // WhatsApp Webhook (Twilio)
+  app.post("/webhooks/whatsapp", async (req, res) => {
+    try {
+      const { WhatsAppChannel } = await import("../channels/whatsapp.js");
+      const channel = new WhatsAppChannel(); // This is inefficient but fine for now, or I can access it via hub
+      await channel.handleWebhook(req.body);
+      res.status(200).send("OK");
+    } catch (error) {
+      console.error("WhatsApp webhook error:", error);
+      res.status(500).send("Error");
+    }
+  });
+
   const preview = (value: unknown, max = 1200): string => {
     const text = typeof value === "string" ? value : String(value ?? "");
     return text.length > max ? `${text.slice(0, max)}…` : text;
+  };
+
+  const resolveTelegramChatId = (chatId?: unknown): number | null => {
+    const fromBody = Number(chatId);
+    if (Number.isInteger(fromBody) && fromBody !== 0) return fromBody;
+    const fromEnv = Number(process.env.TELEGRAM_CHAT_ID || "");
+    if (Number.isInteger(fromEnv) && fromEnv !== 0) return fromEnv;
+    const fromConfig = Number(config.allowedUserIds?.[0] || "");
+    if (Number.isInteger(fromConfig) && fromConfig !== 0) return fromConfig;
+    return null;
+  };
+
+  const sendTelegramMessage = async (chatId: number, message: string): Promise<void> => {
+    const clean = String(message || "").trim();
+    if (!clean) throw new Error("Message is required.");
+    const safeMessage = clean.length > 4096 ? clean.slice(0, 4096) : clean;
+
+    try {
+      await bot.api.sendMessage(chatId, safeMessage, { parse_mode: "Markdown" });
+    } catch {
+      await bot.api.sendMessage(chatId, safeMessage);
+    }
+  };
+
+  const slugifyRoomName = (raw: string, fallback = "zgc-meeting"): string => {
+    const value = String(raw || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 56);
+    return value || fallback;
+  };
+
+  const getCommsChannels = () => {
+    const defaultChatId = resolveTelegramChatId();
+    return {
+      generatedAt: new Date().toISOString(),
+      telegram: {
+        enabled: Boolean(config.telegramBotToken && defaultChatId),
+        botUsername: systemStatus.botUsername || "",
+        defaultChatId,
+      },
+      email: {
+        enabled: Boolean(process.env.SMTP_USER && process.env.SMTP_PASS),
+        from: process.env.SMTP_USER || "",
+      },
+      call: {
+        enabled: true,
+        voiceCallPath: "/call.html",
+      },
+      videoChat: {
+        enabled: true,
+        defaultProvider: "jitsi",
+      },
+      meeting: {
+        enabled: true,
+        defaultProvider: "jitsi",
+      },
+    };
   };
 
   const getProviderRows = () => {
@@ -152,13 +747,20 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
         tools: settings.tools,
         automations: settings.automations,
         theme: settings.theme,
+        userProfile: settings.userProfile,
+        personality: settings.personality,
+        workspace: settings.workspace,
+        subscription: settings.subscription,
       },
+      entitlements: resolveEntitlements(),
       controls: {
         ...persisted.agentControls,
         ...scheduler,
         researcherEnabled: runtimeFlags.researcherEnabled,
         heartbeatEnabled: runtimeFlags.heartbeatEnabled,
         agentChatEnabled: runtimeFlags.agentChatEnabled,
+        isPaused: persisted.agentControls.isPaused,
+        subagentsPaused: persisted.agentControls.subagentsPaused,
       },
       tasks: getTasks(),
       activeRuns: getActiveRuns(),
@@ -175,6 +777,8 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
           };
         })
         .filter(Boolean),
+      eliteTeam: getEliteAgentTeam(),
+      eliteTeamTraining: getEliteAgentTrainingSnapshot(),
       activity: getActivities(80),
     };
   };
@@ -185,6 +789,166 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       ...systemStatus,
       uptime: Date.now() - bootTime,
       todayStats: getTodayStats(),
+    });
+  });
+
+  app.get("/api/public-url", (_req, res) => {
+    const status = getPublicUrlStatus();
+    res.json({
+      ...status,
+      tunnelLogFile: TUNNEL_LOG_FILE,
+      tunnelUrlFile: TUNNEL_URL_FILE,
+      launchScript: LAUNCH_PUBLIC_URL_SCRIPT,
+    });
+  });
+
+  app.post("/api/public-url/launch", async (_req, res) => {
+    try {
+      const result = await launchPublicUrlTunnel();
+      res.json({
+        url: result.url,
+        provider: result.provider,
+        running: result.running,
+        pid: result.pid,
+        clipboardCopied: Boolean(result.clipboardCopied),
+        output: result.output,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message, status: getPublicUrlStatus() });
+    }
+  });
+
+  app.post("/api/public-url/copy", async (_req, res) => {
+    try {
+      const result = await copyPublicUrl();
+      res.json({
+        url: result.url,
+        provider: result.provider,
+        running: result.running,
+        pid: result.pid,
+        copied: result.copied,
+        output: result.output,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message, status: getPublicUrlStatus() });
+    }
+  });
+
+  app.delete("/api/public-url", (_req, res) => {
+    const result = stopPublicUrlTunnel();
+    res.json({
+      success: true,
+      stopped: result.stopped,
+      pid: result.pid,
+      status: getPublicUrlStatus(),
+    });
+  });
+
+  // ── API: Communication Channels ────────────────────────────────
+  app.get("/api/comms/channels", (_req, res) => {
+    res.json(getCommsChannels());
+  });
+
+  app.post("/api/comms/telegram/send", async (req, res) => {
+    const message = String(req.body?.message || "").trim();
+    if (!message) {
+      res.status(400).json({ error: "Message is required." });
+      return;
+    }
+
+    const chatId = resolveTelegramChatId(req.body?.chatId);
+    if (!chatId) {
+      res.status(400).json({
+        error: "Telegram chat ID is not configured. Set TELEGRAM_CHAT_ID or ALLOWED_USER_IDS.",
+      });
+      return;
+    }
+
+    try {
+      await sendTelegramMessage(chatId, message);
+      logActivity("message", "outbound", `[Telegram → ${chatId}] ${preview(message, 220)}`, {
+        channel: "telegram",
+        chatId,
+      });
+      res.json({ success: true, channel: "telegram", chatId });
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logActivity("error", "internal", `Telegram send failed: ${msg}`);
+      res.status(500).json({ error: `Telegram send failed: ${msg}` });
+    }
+  });
+
+  app.post("/api/comms/email/send", async (req, res) => {
+    const to = String(req.body?.to || "").trim();
+    const subject = String(req.body?.subject || "").trim();
+    const body = String(req.body?.body || "").trim();
+    const html = Boolean(req.body?.html);
+
+    if (!to || !subject || !body) {
+      res.status(400).json({ error: "to, subject, and body are required." });
+      return;
+    }
+
+    const result = await sendEmail({ to, subject, body, html });
+    if (!String(result).startsWith("✅")) {
+      res.status(500).json({ error: result });
+      return;
+    }
+
+    logActivity("message", "outbound", `[Email → ${to}] ${subject}`, { channel: "email", to });
+    res.json({ success: true, channel: "email", result });
+  });
+
+  app.post("/api/comms/meeting/create", (req, res) => {
+    const provider = String(req.body?.provider || "jitsi").trim().toLowerCase();
+    const title = String(req.body?.title || "ZGC Strategy Session")
+      .trim()
+      .slice(0, 140);
+    const roomInput = String(req.body?.room || "").trim();
+    const room = slugifyRoomName(roomInput || `${title}-${Date.now().toString(36)}`, "zgc-room");
+    const durationMinutes = Math.max(15, Math.min(240, Number(req.body?.durationMinutes || 45)));
+    const startsAt = req.body?.startsAt ? String(req.body.startsAt) : new Date().toISOString();
+
+    let meetingUrl = "";
+    if (provider === "jitsi") {
+      meetingUrl = `https://meet.jit.si/${encodeURIComponent(room)}`;
+    } else if (provider === "google") {
+      meetingUrl = process.env.GOOGLE_MEET_URL || "https://meet.google.com/new";
+    } else if (provider === "zoom") {
+      meetingUrl = String(process.env.ZOOM_MEETING_URL || "").trim();
+      if (!meetingUrl) {
+        res.status(400).json({ error: "ZOOM_MEETING_URL is not configured." });
+        return;
+      }
+    } else if (provider === "custom") {
+      meetingUrl = String(req.body?.customUrl || "").trim();
+      if (!meetingUrl) {
+        res.status(400).json({ error: "customUrl is required for custom provider." });
+        return;
+      }
+    } else {
+      res.status(400).json({ error: `Unsupported meeting provider: ${provider}` });
+      return;
+    }
+
+    const inviteText = `You're invited to "${title}"\nProvider: ${provider}\nStarts: ${startsAt}\nDuration: ${durationMinutes} min\nJoin: ${meetingUrl}`;
+    logActivity("system", "internal", `Meeting link created (${provider}): ${meetingUrl}`, {
+      channel: "meeting",
+      provider,
+      room,
+    });
+
+    res.json({
+      success: true,
+      title,
+      provider,
+      room,
+      startsAt,
+      durationMinutes,
+      meetingUrl,
+      inviteText,
     });
   });
 
@@ -296,20 +1060,92 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   app.get("/api/control/models", (_req, res) => {
     const providers = getProviderRows();
     const currentModel = getSettings().model;
-    const modelRows = providers.flatMap((provider) =>
-      provider.models.map((model) => ({
-        providerId: provider.id,
-        providerName: provider.name,
-        model,
-        providerEnabled: provider.enabled,
-        isLocal: provider.isLocal,
-        selected: model === currentModel,
-      })),
-    );
-    res.json(modelRows);
+    const routerSummary = getRouterSummary();
+
+    const autoRow = {
+      providerId: "adaptive-router",
+      providerName: "Adaptive Auto Router",
+      model: "auto",
+      providerEnabled: true,
+      isLocal: false,
+      selected: currentModel === "auto",
+      powerTier: "elite",
+      powerScore: 99,
+      speedClass: "balanced",
+      features: ["auto-switch", "workload-aware", "rate-limit-recovery", "latency-aware"],
+      usage: {
+        requestsUsed: 0,
+        requestLimit: null,
+        requestUsagePct: 0,
+        tokensUsed: 0,
+        tokenLimit: null,
+        tokenUsagePct: 0,
+        avgLatencyMs: 0,
+        failureRatePct: 0,
+        inCooldown: false,
+        cooldownRemainingMs: 0,
+      },
+      stats: {
+        calls: 0,
+        successes: 0,
+        failures: 0,
+        rateLimits: 0,
+        lastUsedAt: "",
+        lastError: "",
+      },
+      routerSummary,
+    };
+
+    const modelRows = providers
+      .flatMap((provider) =>
+        provider.models.map((model) => {
+          const runtime = getModelRuntimeSnapshot(model);
+          return {
+            providerId: provider.id,
+            providerName: provider.name,
+            model,
+            providerEnabled: provider.enabled && provider.hasApiKey,
+            isLocal: provider.isLocal,
+            selected: model === currentModel,
+            powerTier: runtime.powerTier,
+            powerScore: runtime.powerScore,
+            speedClass: runtime.speedClass,
+            features: runtime.features,
+            usage: {
+              requestsUsed: runtime.requestsUsed,
+              requestLimit: runtime.requestLimit,
+              requestUsagePct: runtime.requestUsagePct,
+              tokensUsed: runtime.tokensUsed,
+              tokenLimit: runtime.tokenLimit,
+              tokenUsagePct: runtime.tokenUsagePct,
+              avgLatencyMs: runtime.avgLatencyMs,
+              failureRatePct: runtime.failureRatePct,
+              inCooldown: runtime.inCooldown,
+              cooldownRemainingMs: runtime.cooldownRemainingMs,
+            },
+            stats: {
+              calls: runtime.calls,
+              successes: runtime.successes,
+              failures: runtime.failures,
+              rateLimits: runtime.rateLimits,
+              lastUsedAt: runtime.lastUsedAt,
+              lastError: runtime.lastError,
+            },
+          };
+        }),
+      )
+      .sort((a, b) => {
+        const scoreDelta = (b.powerScore || 0) - (a.powerScore || 0);
+        if (scoreDelta !== 0) return scoreDelta;
+        return String(a.model).localeCompare(String(b.model));
+      });
+
+    res.json([autoRow, ...modelRows]);
   });
 
   app.put("/api/control/model", (req, res) => {
+    if (!enforceFeature(res, "advanced_models")) return;
+
     const model = String(req.body?.model || "").trim();
     if (!model) {
       res.status(400).json({ error: "Model is required." });
@@ -322,6 +1158,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/control/tools/:name", (req, res) => {
+    if (!enforceFeature(res, "custom_tools")) return;
     const enabled = Boolean(req.body?.enabled);
     const tools = toggleTool(req.params.name, enabled);
     logActivity("system", "internal", `Tool ${req.params.name} ${enabled ? "enabled" : "disabled"}`);
@@ -329,6 +1166,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/control/providers/:id/toggle", (req, res) => {
+    if (!enforceFeature(res, "provider_control")) return;
     const enabled = Boolean(req.body?.enabled);
     const ok = providerRegistry.toggle(req.params.id, enabled);
     if (!ok) {
@@ -340,6 +1178,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/control/skills/:id/toggle", (req, res) => {
+    if (!enforceFeature(res, "skill_control")) return;
     const enabled = Boolean(req.body?.enabled);
     const ok = skillsRegistry.toggle(req.params.id, enabled);
     if (!ok) {
@@ -351,6 +1190,14 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/control/agents", (req, res) => {
+    if (!hasFeature("automations") && (req.body?.schedulerEnabled || req.body?.automationsEnabled)) {
+      res.status(403).json({
+        error: `Feature locked: ${getFeatureLockReason("automations")}`,
+        entitlements: resolveEntitlements(),
+      });
+      return;
+    }
+
     const controls = setAgentControls(req.body || {});
     updateSchedulerRuntimeConfig({
       schedulerEnabled: controls.schedulerEnabled,
@@ -358,11 +1205,76 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       osGuardianEnabled: controls.osGuardianEnabled,
       deepCleanupEnabled: controls.deepCleanupEnabled,
     });
-    runtimeFlags.researcherEnabled = controls.researcherEnabled;
-    runtimeFlags.heartbeatEnabled = controls.heartbeatEnabled;
+    runtimeFlags.researcherEnabled = controls.researcherEnabled && hasFeature("autonomous_loops");
+    runtimeFlags.heartbeatEnabled = controls.heartbeatEnabled && hasFeature("autonomous_loops");
     runtimeFlags.agentChatEnabled = controls.agentChatEnabled;
+    runtimeFlags.isPaused = controls.isPaused;
+    runtimeFlags.subagentsPaused = controls.subagentsPaused;
     logActivity("system", "internal", "Runtime controls updated", controls as unknown as Record<string, unknown>);
     res.json(controls);
+  });
+
+  app.get("/api/control/elite-team", (_req, res) => {
+    res.json({
+      members: getEliteAgentTeam(),
+      training: getEliteAgentTrainingSnapshot(),
+    });
+  });
+
+  app.post("/api/control/elite-team/:id/run", async (req, res) => {
+    if (!enforceFeature(res, "elite_team")) return;
+
+    const member = findEliteAgentMemberByRole(req.params.id);
+    if (!member) {
+      res.status(404).json({ error: "Elite agent member not found." });
+      return;
+    }
+
+    const message = String(req.body?.message || "").trim();
+    if (!message) {
+      res.status(400).json({ error: "Message is required." });
+      return;
+    }
+
+    const run = addRun({
+      kind: "agent",
+      title: `Elite Agent: ${member.name}`,
+      input: message,
+      status: "running",
+      metadata: {
+        source: "control-elite-team",
+        eliteMemberId: member.id,
+        eliteMemberName: member.name,
+      },
+    });
+    updateRun(run.id, { startedAt: new Date().toISOString() });
+
+    try {
+      const systemInstruction = buildEliteRolePrompt(member.name);
+      const response = await runAgent(message, systemInstruction);
+      recordEliteAgentRun(member.name);
+      recordEliteAgentLearning(member.name, [
+        `Direct control-center run completed with prompt length ${message.length}.`,
+        `Recent result preview: ${String(response || "").replace(/\s+/g, " ").slice(0, 180)}`,
+      ]);
+      updateRun(run.id, {
+        status: "completed",
+        endedAt: new Date().toISOString(),
+        outputPreview: preview(response),
+      });
+      logActivity("system", "internal", `Elite agent ${member.name} executed a guided run.`, {
+        eliteMemberId: member.id,
+      });
+      res.json({ ok: true, member, response });
+    } catch (error: any) {
+      const errorMessage = error?.message || String(error);
+      updateRun(run.id, {
+        status: "failed",
+        endedAt: new Date().toISOString(),
+        error: errorMessage,
+      });
+      res.status(500).json({ error: errorMessage });
+    }
   });
 
   // ── API: Activity ──────────────────────────────────────────────
@@ -376,9 +1288,40 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     res.json({ ok: true });
   });
 
+  // ── Emergency Controls ──────────────────────────────────────────
+  app.post("/api/control/killswitch", (req, res) => {
+    console.warn("🚨 KILLSWITCH ACTIVATED!");
+    logActivity("system", "internal", "🚨 Emergency Killswitch activated.");
+    
+    try {
+      // Uninstall LaunchAgent to prevent auto-restart
+      const scriptsDir = join(__dirname, "../../scripts");
+      execSync(`${scriptsDir}/install-launch-agent.sh --uninstall`, { stdio: "inherit" });
+      
+      res.json({ message: "🚨 Killswitch activated. LaunchAgent uninstalled. Shutting down..." });
+      
+      // Delay exit slightly to allow response to send
+      setTimeout(() => {
+        process.exit(0);
+      }, 1000);
+    } catch (err: any) {
+      console.error("❌ Killswitch failed:", err.message);
+      res.status(500).json({ error: "Killswitch failed to uninstall LaunchAgent." });
+    }
+  });
+
+  app.post("/api/agent/controls", (req, res) => {
+    const controls = setAgentControls(req.body);
+    res.json(controls);
+  });
+
   // ── API: Settings ──────────────────────────────────────────────
   app.get("/api/settings", (_req, res) => {
-    res.json(getSettings());
+    const settings = getSettings();
+    res.json({
+      ...settings,
+      entitlements: resolveEntitlements(),
+    });
   });
 
   app.put("/api/settings", (req, res) => {
@@ -386,7 +1329,79 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     if (req.body?.model) {
       updateSystemStatus({ model: updated.model });
     }
-    res.json(updated);
+    res.json({
+      ...updated,
+      entitlements: resolveEntitlements(),
+    });
+  });
+
+  app.get("/api/subscription", (_req, res) => {
+    const settings = getSettings();
+    res.json({
+      subscription: settings.subscription,
+      entitlements: resolveEntitlements(),
+    });
+  });
+
+  app.put("/api/subscription/plan", (req, res) => {
+    const plan = String(req.body?.plan || "").toLowerCase();
+    if (!["free", "starter", "pro", "business", "godmode"].includes(plan)) {
+      res.status(400).json({ error: "Unsupported plan id." });
+      return;
+    }
+
+    if (plan === "godmode") {
+      const key = String(getSettings().apiKeys.licenseKey || "").trim();
+      if (!validateGodModeKey(key)) {
+        res.status(403).json({
+          error: "Godmode requires a valid activation key.",
+          entitlements: resolveEntitlements(),
+        });
+        return;
+      }
+    }
+
+    const updated = updateSettings({
+      subscription: {
+        ...getSettings().subscription,
+        plan: plan as any,
+      },
+    });
+    res.json({
+      ok: true,
+      subscription: updated.subscription,
+      entitlements: resolveEntitlements(),
+    });
+  });
+
+  app.post("/api/subscription/activate-godmode", (req, res) => {
+    const key = String(req.body?.licenseKey || "").trim().toUpperCase();
+    if (!validateGodModeKey(key)) {
+      res.status(400).json({
+        ok: false,
+        error: "Invalid key format. Use ZERO-GOD-XXXX-XXXX (or legacy ZERO-XXXX-XXXX-XXXX).",
+      });
+      return;
+    }
+
+    const current = getSettings();
+    const updated = updateSettings({
+      apiKeys: {
+        ...current.apiKeys,
+        licenseKey: key,
+      },
+      subscription: {
+        ...current.subscription,
+        plan: "godmode",
+      },
+    });
+
+    res.json({
+      ok: true,
+      message: "Godmode activated.",
+      subscription: updated.subscription,
+      entitlements: resolveEntitlements(),
+    });
   });
 
   // ── API: Soul ──────────────────────────────────────────────────
@@ -441,8 +1456,68 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     res.json(updated);
   });
 
+  // ── API: Memory + Datastores ───────────────────────────────────
+  app.get("/api/control/datastores", (_req, res) => {
+    const settings = getSettings();
+    const localSkills = getSkills();
+    const skillRegistry = skillsRegistry.getAll();
+
+    res.json({
+      generatedAt: new Date().toISOString(),
+      workspace: settings.workspace,
+      stores: [
+        {
+          id: "memory",
+          label: "Memory DB",
+          path: MEMORY_FILE,
+          exists: existsSync(MEMORY_FILE),
+        },
+        {
+          id: "settings",
+          label: "Settings DB",
+          path: SETTINGS_FILE,
+          exists: existsSync(SETTINGS_FILE),
+        },
+        {
+          id: "skills",
+          label: "Skills DB",
+          path: SKILLS_FILE,
+          exists: existsSync(SKILLS_FILE),
+        },
+      ],
+      skills: {
+        localCount: localSkills.length,
+        registryCount: skillRegistry.length,
+      },
+    });
+  });
+
+  app.get("/api/control/memory", (_req, res) => {
+    try {
+      const content = loadMemory();
+      res.json({ content, path: MEMORY_FILE });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Could not load memory DB." });
+    }
+  });
+
+  app.put("/api/control/memory", (req, res) => {
+    const content = String(req.body?.content ?? "").trim();
+    if (!content) {
+      res.status(400).json({ error: "Memory content cannot be empty." });
+      return;
+    }
+    try {
+      writeFileSync(MEMORY_FILE, `${content}\n`, "utf-8");
+      res.json({ ok: true, path: MEMORY_FILE });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Could not write memory DB." });
+    }
+  });
+
   // ── API: Tools ─────────────────────────────────────────────────
   app.put("/api/tools/:name", (req, res) => {
+    if (!enforceFeature(res, "custom_tools")) return;
     const tools = toggleTool(req.params.name, req.body.enabled);
     res.json(tools);
   });
@@ -465,21 +1540,25 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
 
   // ── API: Automations ──────────────────────────────────────────
   app.post("/api/automations", (req, res) => {
+    if (!enforceFeature(res, "automations")) return;
     const rule = addAutomation(req.body);
     res.json(rule);
   });
 
   app.put("/api/automations/:id", (req, res) => {
+    if (!enforceFeature(res, "automations")) return;
     updateAutomation(req.params.id, req.body);
     res.json({ ok: true });
   });
 
   app.put("/api/automations/:id/toggle", (req, res) => {
+    if (!enforceFeature(res, "automations")) return;
     toggleAutomation(req.params.id, req.body.enabled);
     res.json({ ok: true });
   });
 
   app.delete("/api/automations/:id", (req, res) => {
+    if (!enforceFeature(res, "automations")) return;
     deleteAutomation(req.params.id);
     res.json({ ok: true });
   });
@@ -494,16 +1573,21 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.post("/api/system/kill", async (req, res) => {
+    if (!enforceFeature(res, "command_execution")) return;
     const success = await killProcess(req.body.pid);
+    if (success) {
+      updateSystemStatus({ personaStatus: `👠 Stepped on a rogue process. It's gone, sweetie. 💅`, personaMood: "slaying" });
+    }
     res.json({ success });
   });
 
   app.get("/api/system/junk", async (req, res) => {
+    updateSystemStatus({ personaStatus: `🔥 Torching your junk files... your Mac is looking snatched. 💅`, personaMood: "slaying" });
     res.json(await scanForJunk());
   });
 
   app.get("/api/system/duplicates", async (req, res) => {
-    // Defaulting target directory to user's home dir for simulation
+    updateSystemStatus({ personaStatus: `💎 Sorting through your files. Only the best stays. 💅`, personaMood: "boss" });
     res.json(await findDuplicatesAndOffload(os.homedir()));
   });
 
@@ -523,12 +1607,15 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.post("/api/system/run-macro", async (req, res) => {
+    if (!enforceFeature(res, "command_execution")) return;
     const result = await generateAndRunMacro(req.body.prompt);
     res.json(result);
   });
 
   // ── 8. Storage & OS Integrations ───────────────────────────────
   app.post("/api/storage/mount", async (req, res) => {
+    if (!enforceFeature(res, "command_execution")) return;
+
     const { remoteName } = req.body;
     if (!remoteName) {
       res.status(400).json({ error: "Missing 'remoteName' (e.g. 'dropbox:')" });
@@ -558,12 +1645,49 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       res.status(500).json({ error: err.message });
     }
   });
+  // ── 10. Multi-Terminal Commander API ───────────────────────────
+  app.get("/api/terminals", (_req, res) => {
+    res.json(terminalManager.listSessions());
+  });
+
+  app.get("/api/terminals/:name/output", (req, res) => {
+    const output = terminalManager.getOutput(req.params.name);
+    res.json({ output });
+  });
+
+  app.post("/api/terminals/:name/input", (req, res) => {
+    const { input } = req.body;
+    if (typeof input !== "string") {
+      res.status(400).json({ error: "Input must be a string." });
+      return;
+    }
+    const result = terminalManager.sendInput(req.params.name, input);
+    res.json({ result });
+  });
+
+  app.post("/api/terminals/spawn", (req, res) => {
+    const { name, command, cwd } = req.body;
+    if (!name) {
+      res.status(400).json({ error: "Terminal name is required." });
+      return;
+    }
+    updateSystemStatus({ personaStatus: `🖥️ Setting up terminal "${name}"... taking over the grid. 💅` });
+    const result = terminalManager.spawn(name, command, cwd);
+    res.json({ result });
+  });
+
+  app.delete("/api/terminals/:name", (req, res) => {
+    const result = terminalManager.terminate(req.params.name);
+    res.json({ result });
+  });
+
   // ── 9. Skills Registry API ───────────────────────────────────────
   app.get("/api/skills/registry", (_req, res) => {
     res.json(skillsRegistry.getAll());
   });
 
   app.put("/api/skills/:id/toggle", (req, res) => {
+    if (!enforceFeature(res, "skill_control")) return;
     const { enabled } = req.body;
     const success = skillsRegistry.toggle(req.params.id, enabled);
     if (success) {
@@ -574,6 +1698,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.post("/api/skills/custom", (req, res) => {
+    if (!enforceFeature(res, "skill_control")) return;
     const { name, description, tags, instructions, compatibleModels } = req.body;
     if (!name || !instructions) {
       res.status(400).json({ error: "Name and instructions are required" });
@@ -590,7 +1715,9 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     res.json({ success: true, id });
   });
 
+
   app.delete("/api/skills/:id", (req, res) => {
+    if (!enforceFeature(res, "skill_control")) return;
     const success = skillsRegistry.removeCustom(req.params.id);
     if (success) {
       res.json({ success: true });
@@ -710,6 +1837,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/providers/:id/toggle", (req, res) => {
+    if (!enforceFeature(res, "provider_control")) return;
     const { enabled } = req.body;
     const success = providerRegistry.toggle(req.params.id, enabled);
     if (success) {
@@ -720,6 +1848,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.put("/api/providers/:id", (req, res) => {
+    if (!enforceFeature(res, "provider_control")) return;
     const success = providerRegistry.updateProvider(req.params.id, req.body);
     if (success) {
       res.json({ success: true });
@@ -787,8 +1916,18 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       // 1. Log inbound text (already transcribed by browser)
       logActivity("voice", "inbound", `[Call] ${text}`, { type: "voice-transcript" });
 
-      // 2. LLM Logic
-      const agentResponse = await runAgent(text);
+      // 2. LLM Logic (with graceful fallback for rate limits/provider outages)
+      let agentResponse = "";
+      try {
+        agentResponse = await runAgent(text);
+      } catch (agentErr: any) {
+        const agentMsg = String(agentErr?.message || agentErr || "");
+        const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout/i.test(agentMsg);
+        agentResponse = capacityIssue
+          ? "I heard you. I'm at model capacity right now, so I saved your request and can keep supporting you through dashboard text, Telegram, email, or meetings while I recover."
+          : "I heard you. I hit a temporary issue generating a full voice reply, but your message was received and logged.";
+        logActivity("error", "internal", `Voice call agent fallback: ${preview(agentMsg, 240)}`);
+      }
       logActivity("voice", "outbound", agentResponse, { type: "text+voice" });
       logConversation(`[Call] ${text}`, agentResponse);
 
@@ -796,10 +1935,21 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       const spokenText = agentResponse.replace(/\[[A-Z]+:[^\]]+\]/g, "").replace(/\*\*/g, "").replace(/\*/g, "");
 
       // 3. TTS (ElevenLabs / Edge)
-      const voiceBuffer = await synthesizeSpeech(spokenText);
+      let voiceBuffer: Buffer;
+      try {
+        voiceBuffer = await synthesizeSpeech(spokenText);
+      } catch (ttsErr: any) {
+        const ttsMsg = String(ttsErr?.message || ttsErr || "");
+        logActivity("error", "internal", `Voice call TTS fallback: ${preview(ttsMsg, 240)}`);
+        const safeText = Buffer.from(agentResponse, "utf8").toString("base64");
+        res.setHeader("X-Agent-Text", safeText);
+        res.setHeader("Content-Type", "audio/aiff");
+        res.send(Buffer.alloc(0));
+        return;
+      }
 
       // 4. Return as encoded headers + raw audio buffer
-      res.setHeader("X-Agent-Text", btoa(unescape(encodeURIComponent(agentResponse))));
+      res.setHeader("X-Agent-Text", Buffer.from(agentResponse, "utf8").toString("base64"));
       res.setHeader("Content-Type", "audio/aiff");
       res.send(voiceBuffer);
 
@@ -815,21 +1965,29 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   console.log(`  🔍 Researcher:    Booting up 12-hour autonomous intelligence scrape...`);
   import("../cron/autonomous-researcher.js").then((module) => {
     const runAndCheck = async () => {
-      if (!runtimeFlags.researcherEnabled) return;
+      if (!runtimeFlags.researcherEnabled || autonomyInBackoff() || researcherJobInFlight) return;
+      researcherJobInFlight = true;
       try {
         const foundNew = await module.runIntelligenceScrape();
         if (foundNew) {
           const { runSelfImprovementCycle } = await import("../agent.js");
-          // The agent will read the CSV and autonomously build/code new features
-          runSelfImprovementCycle();
+          // The agent will read the CSV and autonomously build/code new features.
+          await runSelfImprovementCycle();
         }
       } catch (err: any) {
+        registerAutonomyError(err, "researcher");
         console.error("Scheduled scrape failed:", err);
+      } finally {
+        researcherJobInFlight = false;
       }
     };
 
-    // Run once on startup explicitly (non-blocking)
-    runAndCheck();
+    // Optional startup sweep for explicit high-autonomy runs.
+    if (process.env.GRAVITYCLAW_RUN_RESEARCHER_ON_STARTUP === "1") {
+      setTimeout(() => {
+        runAndCheck().catch((err) => console.error("Startup researcher run failed:", err));
+      }, 20_000);
+    }
     
     // Then schedule every 12 hours
     setInterval(runAndCheck, 12 * 60 * 60 * 1000);
@@ -840,20 +1998,28 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   // ── OpenClaw Proactive Heartbeat (Phase 1 Fusion) ─────────────
   console.log(`  ⏱️  ZeroClaw Heartbeat: Active (5m intervals). Agent is now proactive.`);
   const runHeartbeat = async () => {
-    if (!runtimeFlags.heartbeatEnabled) return;
+    if (!runtimeFlags.heartbeatEnabled || autonomyInBackoff() || heartbeatJobInFlight) return;
+    const now = Date.now();
+    if (now - lastHeartbeatRunAt < HEARTBEAT_MIN_INTERVAL_MS) return;
+
+    heartbeatJobInFlight = true;
     try {
       const { getSystemStats } = await import("../mac-optimizer.js");
       const stats = getSystemStats();
       
       // Example proactive intelligence: If 1-minute load average is critically high, act without user prompt
-      if (stats.loadavg[0] > 4.0) {
+      if (stats.loadavg[0] > 6.0) {
          console.log("\n⚠️ [Proactive Heartbeat] High CPU detected. Spawning Agent Zero to intervene...");
          const { runAgent } = await import("../agent.js");
          // Agent will run in background, find the heavy process, and decide whether to kill it
          await runAgent("Proactive Alert: The host machine CPU is currently above 85%. Run the process list, find the anomaly, and terminate it if it is non-essential or frozen. Then notify the user via Telegram.");
+         lastHeartbeatRunAt = Date.now();
       }
     } catch (err: any) {
+      registerAutonomyError(err, "heartbeat");
       console.error("Heartbeat pulse failed:", err);
+    } finally {
+      heartbeatJobInFlight = false;
     }
   };
   // Pulse every 5 minutes

@@ -1,7 +1,7 @@
 // ── LLM Client ──────────────────────────────────────────────────
 // Multi-provider LLM wrapper — supports Groq, OpenRouter, Ollama,
 // llama.cpp, vLLM, Osaurus, Anthropic, and OpenAI via the
-// ZeroClaw-inspired provider registry + legacy prefix routing.
+// ZeroClaw-inspired provider registry + adaptive model routing.
 
 import Groq from "groq-sdk";
 import OpenAI from "openai";
@@ -9,29 +9,123 @@ import { config } from "./config.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { getSettings } from "./dashboard/settings.js";
 import { providerRegistry } from "./providers.js";
-import { getNextBestModel, recordFailure, recordSuccess } from "./llm/router.js";
+import { getNextBestModel, recordFailure, recordSuccess, selectAdaptiveModel } from "./llm/router.js";
 import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
   ChatCompletion,
 } from "groq-sdk/resources/chat/completions.js";
+import { reportRuntimeStatus, updateSystemStatus } from "./dashboard/server.js";
 
 const groqClient = new Groq({ apiKey: config.groqApiKey });
+
 // Cache dynamically generated OpenAI-compatible clients
 const clients: Record<string, OpenAI> = {};
+let inFlightChatRequests = 0;
+const MAX_RECURSION = 5;
 
 function getOpenAIClient(provider: string, baseURL: string, apiKey: string, extraHeaders: Record<string, string> = {}) {
   if (!apiKey) return null;
-  const cacheKey = `${provider}-${apiKey}`;
-  
+  const cacheKey = `${provider}-${apiKey}-${baseURL}`;
+
   if (!clients[cacheKey]) {
     clients[cacheKey] = new OpenAI({
       baseURL,
       apiKey,
-      defaultHeaders: extraHeaders
+      defaultHeaders: extraHeaders,
     });
   }
   return clients[cacheKey];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function normalizeStatus(err: any): number {
+  const status = Number(err?.status ?? err?.response?.status ?? 0);
+  return Number.isFinite(status) ? status : 0;
+}
+
+function isRetriableError(err: any): boolean {
+  const status = normalizeStatus(err);
+  if (status === 429) return true;
+  if (status >= 500 && status < 600) return true;
+
+  const message = String(err?.message || "");
+  return /timeout|temporarily|overloaded|try again|rate[_\s-]?limit/i.test(message);
+}
+
+function getRetryAfterMs(err: any, fallbackMs = 2000): number {
+  const raw = err?.headers?.["retry-after"] ?? err?.response?.headers?.["retry-after"];
+  const parsed = Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    if (parsed < 1000) return Math.round(parsed * 1000);
+    return Math.round(parsed);
+  }
+  return fallbackMs;
+}
+
+function valueToText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const text = (item as any).text;
+          if (typeof text === "string") return text;
+          const content = (item as any).content;
+          if (typeof content === "string") return content;
+        }
+        try {
+          return JSON.stringify(item);
+        } catch {
+          return "";
+        }
+      })
+      .join("\n");
+  }
+  if (value && typeof value === "object") {
+    const anyValue = value as any;
+    if (typeof anyValue.text === "string") return anyValue.text;
+    if (typeof anyValue.content === "string") return anyValue.content;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+function estimateTokensFromText(text: string): number {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return 0;
+  return Math.max(1, Math.ceil(trimmed.length / 4));
+}
+
+function estimateTokensFromMessages(messages: ChatCompletionMessageParam[]): number {
+  return messages.reduce((sum, message) => sum + estimateTokensFromText(valueToText((message as any).content)), 0);
+}
+
+function extractLastUserText(messages: ChatCompletionMessageParam[]): string {
+  const lastUser = [...messages].reverse().find((message) => message.role === "user");
+  if (!lastUser) return "";
+  return valueToText((lastUser as any).content);
+}
+
+function extractUsageMetrics(response: any, fallbackMessages: ChatCompletionMessageParam[]) {
+  const promptTokens = Number(response?.usage?.prompt_tokens ?? response?.usage?.input_tokens ?? 0);
+  const completionTokens = Number(response?.usage?.completion_tokens ?? response?.usage?.output_tokens ?? 0);
+
+  const fallbackInput = estimateTokensFromMessages(fallbackMessages);
+  const fallbackOutput = estimateTokensFromText(valueToText(response?.choices?.[0]?.message?.content ?? ""));
+
+  return {
+    inputTokens: Number.isFinite(promptTokens) && promptTokens > 0 ? promptTokens : fallbackInput,
+    outputTokens: Number.isFinite(completionTokens) && completionTokens > 0 ? completionTokens : fallbackOutput,
+  };
 }
 
 export type { ChatCompletionMessageParam, ChatCompletionTool, ChatCompletion };
@@ -43,21 +137,77 @@ export interface ChatOptions {
   systemPrompt?: string;
   /** Override max tokens */
   maxTokens?: number;
+  /** Optional model override for this call */
+  model?: string;
+  /** Force Lean Mode for this call */
+  lean?: boolean;
+  /** Internal retry tracking to prevent infinite loops */
+  _retryCount?: number;
 }
 
 /**
- * Send messages to Groq and get a response.
- * Returns the full ChatCompletion object (may contain text and/or tool_calls).
+ * Send messages to configured LLM provider and return a ChatCompletion result.
  */
-export async function chat(options: ChatOptions) {
-  const systemPrompt = options.systemPrompt ?? buildSystemPrompt();
+export async function chat(options: ChatOptions): Promise<ChatCompletion> {
   const settings = getSettings();
-  let modelToUse = settings.model || config.model; // Fallback to Groq env model
+  const requestedModel = String(options.model || settings.model || config.model || "llama-3.1-8b-instant").trim();
+  const isLean = Boolean(options.lean);
+  const retryCount = options._retryCount || 0;
 
-  const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt },
-    ...options.messages,
-  ];
+  if (retryCount >= MAX_RECURSION) {
+    throw new Error(`Maximum recursion depth (${MAX_RECURSION}) reached in chat function.`);
+  }
+
+  const buildMessages = (leanMode: boolean) => {
+    // Check if we already have a system message to avoid duplication during recursion
+    const hasSystem = options.messages.some(m => m.role === "system");
+    if (hasSystem) return options.messages;
+
+    let sysPrompt = options.systemPrompt || buildSystemPrompt(undefined, leanMode);
+    
+    // 🚨 Critical Fix: If in lean mode, even custom system prompts must be flattened
+    if (leanMode && options.systemPrompt) {
+      sysPrompt = `[LEAN MODE ACTIVE] You are Tiffanie (ZGC). Concise specialist output ONLY.\nRole Background: ${options.systemPrompt.slice(0, 500)}...`;
+    }
+
+    return [
+      { role: "system" as const, content: sysPrompt },
+      ...options.messages,
+    ];
+  };
+
+  const messages = buildMessages(isLean);
+  const estimatedTokens = estimateTokensFromMessages(messages);
+  const lastUserText = extractLastUserText(options.messages);
+  const routing = selectAdaptiveModel({
+    requestedModel,
+    inputText: lastUserText,
+    estimatedTokens,
+    queueDepth: inFlightChatRequests,
+    toolsCount: options.tools?.length || 0,
+    leanMode: isLean,
+    maxTokens: options.maxTokens ?? 4096,
+  });
+
+  let modelToUse = routing.model;
+  if (requestedModel === "auto" || routing.switched) {
+    reportRuntimeStatus({
+      state: routing.switched ? "running" : "attempting_to_run",
+      severity: "info",
+      source: "model-router",
+      message: routing.reason,
+      details: {
+        requestedModel,
+        selectedModel: modelToUse,
+        workload: routing.workload,
+        topCandidates: routing.candidates,
+        queueDepth: inFlightChatRequests,
+        estimatedTokens,
+      },
+    });
+  }
+
+  updateSystemStatus({ model: modelToUse });
 
   // Map prefixes to providers, base URLs, and their required API key
   const providers = {
@@ -72,179 +222,305 @@ export async function chat(options: ChatOptions) {
     "cognitivecomputations/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
     "nousresearch/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
     "liquid/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
-    "cohere/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter }
+    "cohere/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
+  } as const;
+
+  const retryWithDelay = async (newOptions: ChatOptions, delayMs = 2000): Promise<ChatCompletion> => {
+    await sleep(delayMs);
+    return chat(newOptions);
   };
 
-  // --- AUTONOMOUS MODEL ROUTING ---
-  if (modelToUse === "auto") {
-    // 1. Gather context of what user is asking
-    const lastUserMessage = options.messages.filter(m => m.role === "user").pop()?.content || "";
-    
-    // 2. Identify available premium capabilities based on keys
-    const hasOpenRouter = !!settings.apiKeys.openRouter;
-    const hasOpenAI = !!settings.apiKeys.openai;
-    const hasAnthropic = !!settings.apiKeys.anthropic;
-    const hasGemini = !!settings.apiKeys.gemini;
-    const hasPerplexity = !!settings.apiKeys.perplexity;
-    
-    let availableModelList = "Fast Free Models (Groq): llama-3.1-8b-instant, llama-3.3-70b-versatile, mixtral-8x7b-32768\\n";
-    if (hasOpenRouter) availableModelList += "OpenRouter (Everything, Uncensored, Claude, Web Search): anthropic/claude-3.5-sonnet, anthropic/claude-3-opus, google/gemini-pro-1.5, cohere/command-r-plus-08-2024\\n";
-    if (hasOpenAI) availableModelList += "OpenAI: openai/gpt-4o, openai/o3-mini\\n";
-    if (hasAnthropic) availableModelList += "Anthropic Direct: anthropic/claude-3-5-sonnet-20241022\\n";
-    if (hasGemini) availableModelList += "Google Direct: google/gemini-2.0-pro-exp-0205\\n";
-    if (hasPerplexity) availableModelList += "Perplexity (Best for Search/Reasoning): perplexity/sonar-pro, perplexity/sonar-reasoning-pro\\n";
+  inFlightChatRequests += 1;
+  const requestStart = Date.now();
 
-    // 3. Use ultra-fast Llama 3 8B on Groq to make a routing decision
-    try {
-      const routerResponse = await groqClient.chat.completions.create({
-        model: "llama-3.1-8b-instant",
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content: `You are the Autonomous Model Router. Analyze the user prompt and decide the absolute best LLM to handle it based on Cost, Complexity, and Features required.
-Available Models & Capabilities:
-${availableModelList}
-Return JSON: { "selectedModel": "exact-model-name-from-the-list" }
-Rules:
-- For simple greetings, chit-chat, or fast tasks: Use llama-3.1-8b-instant or llama-3.3-70b-versatile
-- For intense coding/logic: Prefer claude-3-5-sonnet, gpt-4o, o3-mini, or gemini-2.0-pro (if available).
-- For web search/current events: Prefer perplexity models or command-r-plus if available.`
-          },
-          { role: "user", content: String(lastUserMessage) }
-        ],
-        max_tokens: 150
+  try {
+    // Check router for active bans/limits and swap to next best model instantly.
+    const fallbackModel = getNextBestModel(modelToUse, {
+      inputText: lastUserText,
+      estimatedTokens,
+      queueDepth: inFlightChatRequests,
+      toolsCount: options.tools?.length || 0,
+      leanMode: isLean,
+      maxTokens: options.maxTokens ?? 4096,
+    });
+
+    if (fallbackModel !== modelToUse) {
+      reportRuntimeStatus({
+        state: "experiencing_issues",
+        severity: "warn",
+        source: "model-router",
+        message: `Model ${modelToUse} unavailable. Switched to ${fallbackModel}.`,
+        details: { original: modelToUse, fallback: fallbackModel },
       });
-      
-      const content = routerResponse.choices[0]?.message?.content;
-      if (content) {
-        const parsed = JSON.parse(content);
-        if (parsed.selectedModel) {
-          modelToUse = parsed.selectedModel;
-          console.log(`[Auto-Router] Selected optimal model for task: ${modelToUse}`);
-        } else {
-           modelToUse = "llama-3.1-8b-instant"; // Fallback to fast free
-        }
-      }
-    } catch (err) {
-      console.error("[Auto-Router] Failed to route request, falling back to Llama 3.1 8B", err);
-      modelToUse = "llama-3.1-8b-instant";
+      modelToUse = fallbackModel;
+      updateSystemStatus({ model: modelToUse });
     }
-  }
-  // --- END AUTONOMOUS MODEL ROUTING ---
 
-  // Check router for active bans/limits and swap to the next best model instantly
-  modelToUse = getNextBestModel(modelToUse);
+    let matchingProvider: { url: string; key: string } | null = null;
+    let prefixKey = "";
 
-  let matchingProvider = null;
-  let prefixKey = "";
+    // ── Provider Registry Resolution (local/explicit providers) ─────────
+    const registryMatch = providerRegistry.resolveProvider(modelToUse);
+    if (registryMatch && (registryMatch.provider.isLocal || registryMatch.provider.id === "groq")) {
+      const provider = registryMatch.provider;
+      const localApiKey = process.env[provider.apiKeyEnvVar] || config.groqApiKey || "not-needed";
 
-  // ── Provider Registry Resolution (ZeroClaw-inspired) ───────────
-  // Try provider registry first — enables Ollama, llama.cpp, vLLM, Osaurus
-  const registryMatch = providerRegistry.resolveProvider(modelToUse);
-  if (registryMatch && (registryMatch.provider.isLocal || registryMatch.provider.id === 'groq')) {
-    // Local provider or native Groq  — route directly via OpenAI-compatible API
-    const prov = registryMatch.provider;
-    const localApiKey = process.env[prov.apiKeyEnvVar] || config.groqApiKey || "not-needed";
-    if (prov.id === 'groq') {
-       // Just pass through to native groq client at bottom if we resolved to groq
-    } else {
-        const client = getOpenAIClient(prov.id, prov.apiUrl, localApiKey);
+      if (provider.id !== "groq") {
+        const client = getOpenAIClient(provider.id, provider.apiUrl, localApiKey);
         if (client) {
           try {
-            console.log(`  🏠 [${prov.name}] Using local model: ${registryMatch.model}`);
             const response = await client.chat.completions.create({
               model: registryMatch.model,
               max_tokens: options.maxTokens ?? 4096,
               messages: messages as any,
               tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
             });
-            recordSuccess(modelToUse);
+
+            const usage = extractUsageMetrics(response, messages);
+            recordSuccess(modelToUse, {
+              latencyMs: Date.now() - requestStart,
+              inputTokens: usage.inputTokens,
+              outputTokens: usage.outputTokens,
+            });
+
             return response as unknown as ChatCompletion;
           } catch (localErr: any) {
-            console.warn(`  ⚠️ [${prov.name}] Local model failed, falling back...`, localErr);
-            if (localErr.status === 429 || localErr.status >= 500) {
-              recordFailure(modelToUse);
+            const status = normalizeStatus(localErr);
+            recordFailure(modelToUse, {
+              status,
+              error: localErr?.message,
+              retryAfterMs: getRetryAfterMs(localErr, 2500),
+              latencyMs: Date.now() - requestStart,
+              inputTokens: estimatedTokens,
+            });
+
+            const retryCount = options._retryCount || 0;
+            if (isRetriableError(localErr) && retryCount < 2) {
+              const nextModel = getNextBestModel(modelToUse, {
+                inputText: lastUserText,
+                estimatedTokens,
+                queueDepth: inFlightChatRequests,
+                toolsCount: options.tools?.length || 0,
+                leanMode: isLean,
+                maxTokens: options.maxTokens ?? 4096,
+              });
+
+              if (nextModel !== modelToUse) {
+                reportRuntimeStatus({
+                  state: "experiencing_issues",
+                  severity: "warn",
+                  source: "model-router",
+                  message: `Local model ${modelToUse} failed. Retrying with ${nextModel}.`,
+                  details: { error: localErr?.message, status, retryCount: retryCount + 1 },
+                });
+
+                return retryWithDelay(
+                  { ...options, model: nextModel, _retryCount: retryCount + 1 },
+                  getRetryAfterMs(localErr, 1500),
+                );
+              }
             }
-            // Fall through to cloud providers
           }
         }
-    }
-  }
-
-  // ── Legacy Prefix Routing ──────────────────────────────────────
-  for (const [prefix, config] of Object.entries(providers)) {
-    if (modelToUse.startsWith(prefix)) {
-      matchingProvider = config;
-      prefixKey = prefix;
-      break;
-    }
-  }
-
-  // If it's a known non-Groq model
-  if (matchingProvider || modelToUse.includes("/")) {
-    // Default fallback to OpenRouter if we don't have a specific native endpoint map
-    const url = matchingProvider?.url || "https://openrouter.ai/api/v1";
-    let apiKey = matchingProvider?.key;
-    
-    // If specific key isn't set, try to default to openrouter
-    if (!apiKey && url === "https://api.openrouter.ai/api/v1") {
-        apiKey = settings.apiKeys.openRouter;
-    }
-
-    if (!apiKey) {
-      throw new Error(`Cannot use model (${modelToUse}) because the required API key is missing. Add it in the Dashboard Configuration tab.`);
-    }
-
-    const extraHeaders: Record<string, string> = url.includes("openrouter") ? {
-      "HTTP-Referer": "https://github.com/gravityclaw",
-      "X-Title": "ZeroZeroGravityClaw",
-    } : {};
-
-    const client = getOpenAIClient("dynamic", url, apiKey, extraHeaders);
-    if (!client) throw new Error("Failed to initialize dynamic client.");
-
-    // Clean model name if necessary for native providers (e.g., openai/gpt-4o -> gpt-4o for pure OpenAI)
-    let finalModelString = modelToUse;
-    if (url !== "https://openrouter.ai/api/v1" && modelToUse.startsWith(prefixKey)) {
-        finalModelString = modelToUse.replace(prefixKey, "");
-    }
-
-    try {
-      const response = await client.chat.completions.create({
-        model: finalModelString,
-        max_tokens: options.maxTokens ?? 4096,
-        messages: messages as any,
-        tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
-      });
-      
-      recordSuccess(modelToUse);
-      return response as unknown as ChatCompletion;
-    } catch (err: any) {
-      if (err.status === 429 || err.status >= 500) {
-        console.error(`[LLM Router] API Provider failed or rate limited for model ${modelToUse}. Registering strike.`);
-        recordFailure(modelToUse);
       }
-      throw err;
     }
-  } else {
-    // Native Groq (Models like llama-3.3-70b-versatile, mixtral-8x7b-32768)
+
+    // ── Prefix Routing ────────────────────────────────────────────
+    for (const [prefix, provider] of Object.entries(providers)) {
+      if (modelToUse.startsWith(prefix)) {
+        matchingProvider = provider as { url: string; key: string };
+        prefixKey = prefix;
+        break;
+      }
+    }
+
+    // If it's a known non-Groq model, route via OpenAI-compatible dynamic client.
+    if (matchingProvider || modelToUse.includes("/")) {
+      const url = matchingProvider?.url || "https://openrouter.ai/api/v1";
+      let apiKey = matchingProvider?.key;
+
+      if (!apiKey && url === "https://openrouter.ai/api/v1") {
+        apiKey = settings.apiKeys.openRouter;
+      }
+
+      if (!apiKey) {
+        reportRuntimeStatus({
+          state: "experiencing_issues",
+          severity: "warn",
+          source: "model-router",
+          message: `API key missing for ${modelToUse}. Falling back to llama-3.1-8b-instant.`,
+        });
+        return chat({ ...options, model: "llama-3.1-8b-instant", _retryCount: (options._retryCount || 0) + 1 });
+      }
+
+      const extraHeaders: Record<string, string> = url.includes("openrouter")
+        ? {
+            "HTTP-Referer": "https://github.com/gravityclaw",
+            "X-Title": "ZeroZeroGravityClaw",
+          }
+        : {};
+
+      const client = getOpenAIClient("dynamic", url, apiKey, extraHeaders);
+      if (!client) {
+        throw new Error("Failed to initialize dynamic model client.");
+      }
+
+      let finalModelString = modelToUse;
+      if (url !== "https://openrouter.ai/api/v1" && modelToUse.startsWith(prefixKey)) {
+        finalModelString = modelToUse.replace(prefixKey, "");
+      }
+
+      try {
+        const response = await client.chat.completions.create({
+          model: finalModelString,
+          max_tokens: options.maxTokens ?? 4096,
+          messages: messages as any,
+          tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
+        });
+
+        const usage = extractUsageMetrics(response, messages);
+        recordSuccess(modelToUse, {
+          latencyMs: Date.now() - requestStart,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        });
+
+        return response as unknown as ChatCompletion;
+      } catch (err: any) {
+        const status = normalizeStatus(err);
+        recordFailure(modelToUse, {
+          status,
+          error: err?.message,
+          retryAfterMs: getRetryAfterMs(err, 2500),
+          latencyMs: Date.now() - requestStart,
+          inputTokens: estimatedTokens,
+        });
+
+        const retryCount = options._retryCount || 0;
+        if (isRetriableError(err) && retryCount < 2) {
+          const nextModel = getNextBestModel(modelToUse, {
+            inputText: lastUserText,
+            estimatedTokens,
+            queueDepth: inFlightChatRequests,
+            toolsCount: options.tools?.length || 0,
+            leanMode: isLean,
+            maxTokens: options.maxTokens ?? 4096,
+          });
+
+          if (nextModel !== modelToUse) {
+            reportRuntimeStatus({
+              state: "experiencing_issues",
+              severity: "warn",
+              source: "model-router",
+              message: `Model ${modelToUse} hit limits/error. Retrying with ${nextModel}.`,
+              details: { status, retryCount: retryCount + 1, error: err?.message },
+            });
+
+            return retryWithDelay(
+              { ...options, model: nextModel, _retryCount: retryCount + 1 },
+              getRetryAfterMs(err, 1800),
+            );
+          }
+        }
+
+        throw err;
+      }
+    }
+
+    // ── Native Groq ──────────────────────────────────────────────
     try {
+      const payloadMessages = buildMessages(isLean);
+      const totalChars = JSON.stringify(payloadMessages).length;
+      console.log(`  🚀 [Groq Request] model: ${modelToUse}, messages: ${payloadMessages.length}, total_chars: ${totalChars}, lean: ${isLean}`);
+      
       const response = await groqClient.chat.completions.create({
         model: modelToUse,
         max_tokens: options.maxTokens ?? 4096,
-        messages,
+        messages: payloadMessages,
         tools: options.tools && options.tools.length > 0 ? options.tools : undefined,
       });
 
-      recordSuccess(modelToUse);
+      const usage = extractUsageMetrics(response, messages);
+      recordSuccess(modelToUse, {
+        latencyMs: Date.now() - requestStart,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+      });
+
       return response;
     } catch (err: any) {
-      if (err.status === 429 || err.status >= 500) {
-        console.error(`[LLM Router] Groq rate limited for model ${modelToUse}. Registering strike.`);
-        recordFailure(modelToUse);
+      const status = normalizeStatus(err);
+      const retryCount = options._retryCount || 0;
+      const errorMessage = String(err?.message || "");
+      const isSizeError = status === 413 || /too large|context[_\s]?length|max[_\s]?tokens/i.test(errorMessage);
+      const isRateLimit = status === 429 || /rate[_\s-]?limit|tokens per|TPM|RPD|TPD/i.test(errorMessage);
+      const isTpdLimit = status === 429 && /tokens per day|TPD/i.test(errorMessage);
+
+      recordFailure(modelToUse, {
+        status,
+        error: errorMessage,
+        retryAfterMs: getRetryAfterMs(err, 2500),
+        latencyMs: Date.now() - requestStart,
+        inputTokens: estimatedTokens,
+      });
+
+      if (isRateLimit && retryCount < 3) {
+        if (!isLean) {
+          console.warn(`  ⏳ Rate limit hit for ${modelToUse}. Retrying with Lean Mode (Retry #${retryCount + 1})...`);
+          return await retryWithDelay({ ...options, lean: true, _retryCount: retryCount + 1 }, 2000);
+        }
+
+        // Hard Lean Mode: Strip messages and tools to absolute minimum
+        console.warn(`  🚨 Severe rate limit. Stripping context to restore service (Retry #${retryCount + 1})...`);
+        const lastUser = options.messages.filter((m) => m.role === "user").pop();
+        return await retryWithDelay(
+          {
+            ...options,
+            messages: lastUser ? [lastUser] : [],
+            tools: [],
+            lean: true,
+            _retryCount: retryCount + 1,
+          },
+          Math.min(10000, 3000 * (retryCount + 1))
+        );
       }
+
+      if (isRetriableError(err) && retryCount < 3) {
+        // If we've already tried multiple times, bypass the router and stick to the safest model
+        let nextModel: string;
+        if (retryCount >= 2) {
+          console.warn(`  ⚠️ High retry count. Bypassing router for safest fallback (llama-3.1-8b-instant).`);
+          nextModel = "llama-3.1-8b-instant";
+        } else {
+          nextModel = getNextBestModel(modelToUse, {
+            inputText: lastUserText,
+            estimatedTokens,
+            queueDepth: inFlightChatRequests,
+            toolsCount: options.tools?.length || 0,
+            leanMode: isLean,
+            maxTokens: options.maxTokens ?? 4096,
+          });
+        }
+
+        if (nextModel !== modelToUse || retryCount >= 2) {
+          reportRuntimeStatus({
+            state: "experiencing_issues",
+            severity: "warn",
+            source: "model-router",
+            message: `Model ${modelToUse} failed. Retrying with ${nextModel}.`,
+            details: { status, retryCount: retryCount + 1, error: err?.message },
+          });
+
+          return await retryWithDelay(
+            { ...options, model: nextModel, _retryCount: retryCount + 1 },
+            getRetryAfterMs(err, 2000),
+          );
+        }
+      }
+
       throw err;
     }
+  } finally {
+    inFlightChatRequests = Math.max(0, inFlightChatRequests - 1);
   }
 }

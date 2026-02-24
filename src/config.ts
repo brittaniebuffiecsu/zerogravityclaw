@@ -20,10 +20,15 @@ function loadConfig() {
   const allowedUserIds = process.env.ALLOWED_USER_IDS!
     .split(",")
     .map((id) => Number(id.trim()))
-    .filter((id) => !Number.isNaN(id) && id > 0);
+    .filter((id) => !Number.isNaN(id) && id !== 0);
 
-  if (allowedUserIds.length === 0) {
-    console.error("❌  ALLOWED_USER_IDS must contain at least one valid numeric Telegram user ID.");
+  const allowedUsernames = (process.env.ALLOWED_USERNAMES || "")
+    .split(",")
+    .map((u) => u.trim().replace(/^@/, ""))
+    .filter(Boolean);
+
+  if (allowedUserIds.length === 0 && allowedUsernames.length === 0) {
+    console.error("❌  Whitelist error: Both ALLOWED_USER_IDS and ALLOWED_USERNAMES are empty.");
     process.exit(1);
   }
 
@@ -31,6 +36,7 @@ function loadConfig() {
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN!,
     groqApiKey: process.env.GROQ_API_KEY!,
     allowedUserIds,
+    allowedUsernames,
 
     /** Groq model to use (Llama 3.3 70B with tool use support) */
     model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",

@@ -3,15 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ZeroZeroGravityClaw Mission Control</title>
+    <title>ZeroGravityClaw Mission Control</title>
     <meta
       name="description"
-      content="Unified control center for ZeroZeroGravityClaw: planning, operations, monitoring, and agent governance."
+      content="Unified control center for ZeroGravityClaw: planning, operations, monitoring, and agent governance."
     />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
@@ -25,43 +26,94 @@
         <div class="brand-block">
           <div class="brand-avatar" id="brandAvatar">GX</div>
           <div>
-            <p class="brand-title" id="brandTitle">ZeroZeroGravityClaw</p>
+            <p class="brand-title" id="brandTitle">ZeroGravityClaw</p>
             <p class="brand-subtitle">Mission Control</p>
           </div>
         </div>
 
         <nav class="panel-nav" id="panelNav">
-          <button class="nav-btn active" data-target="panel-overview">Overview</button>
+          <button class="nav-btn" data-target="panel-overview">Overview</button>
           <button class="nav-btn" data-target="panel-planner">Planner</button>
           <button class="nav-btn" data-target="panel-comms">Comms</button>
           <button class="nav-btn" data-target="panel-controls">Controls</button>
+          <button class="nav-btn active" data-target="panel-personal">Personal Ops</button>
+          <button class="nav-btn" data-target="panel-life">Life OS</button>
           <button class="nav-btn" data-target="panel-monitor">Monitor</button>
         </nav>
 
+        <article class="sidebar-widget">
+          <div class="card-head card-head-compact">
+            <h3>Momentum</h3>
+            <span class="badge connected" id="showcaseMiniBadge">Live</span>
+          </div>
+          <div class="showcase-mini-list" id="showcaseMiniList"></div>
+        </article>
+
         <div class="side-status">
           <span class="dot" id="globalStatusDot"></span>
-          <span id="globalStatusText">Connecting...</span>
+          <div style="display:flex;flex-direction:column;gap:2px;">
+            <span id="globalStatusText">Connecting...</span>
+            <span id="globalRuntimeText" style="font-size:0.7rem;opacity:0.6;font-family:var(--font-mono);"></span>
+          </div>
         </div>
       </aside>
 
       <main class="main">
         <header class="topbar">
           <div>
-            <h1>Unified Operations Console</h1>
-            <p class="muted" id="topbarModel">Model: --</p>
+            <h1 id="topbarTitle">ZeroGravityClaw Mission HQ</h1>
+            <p class="muted" id="topbarSubtitle">Model: --</p>
           </div>
           <div class="topbar-actions">
+            <button class="btn btn-ghost" id="showcaseModeBtn" type="button">Showcase Mode</button>
+            <button class="btn btn-ghost" id="ambientFxBtn" type="button">FX On</button>
             <button class="btn btn-ghost" id="refreshAllBtn">Refresh</button>
+            <button class="btn btn-accent" id="killswitchBtn" type="button" title="EMERGENCY HARD STOP">🚨 KILLSWITCH</button>
+            <a class="btn btn-ghost" href="/landing.html" target="_blank" rel="noreferrer">Website</a>
             <a class="btn btn-accent" href="/call.html">Voice Call</a>
           </div>
         </header>
 
-        <section class="panel active" id="panel-overview">
-          <div class="metric-grid">
-            <article class="metric-card">
-              <h3>Agent</h3>
+        <section class="panel panel-overview" id="panel-overview">
+          <article class="card landing-hero" id="landingHeroScene">
+            <div class="landing-hero-backdrop">
+              <span class="landing-orb landing-orb-pink"></span>
+              <span class="landing-orb landing-orb-gold"></span>
+              <span class="landing-ring"></span>
+            </div>
+            <div class="landing-hero-content">
+              <p class="landing-kicker" id="heroKickerText">Mission Brief</p>
+              <h2 id="heroTitleText">Run your day in one screen</h2>
+              <p class="muted" id="heroSubtitleText">
+                Priorities, task breakdowns, action capture, and agent execution status in one focused workspace.
+              </p>
+              <div class="landing-cta-row">
+                <button class="btn btn-accent" type="button" data-jump="panel-controls">Open Command Deck</button>
+                <button class="btn btn-ghost" type="button" data-jump="panel-personal">Open Personal Hub</button>
+                <button class="btn btn-ghost" type="button" data-jump="panel-life">Open Life OS</button>
+              </div>
+              <div class="landing-pill-row">
+                <span class="badge connected">Live System</span>
+                <span class="badge">Responsive</span>
+                <span class="badge">Animated</span>
+                <span class="badge">Intuitive</span>
+              </div>
+            </div>
+          </article>
+
+          <div class="metric-grid overview-metrics" id="overviewMetrics">
+            <article class="metric-card metric-card-agent">
+              <div class="metric-agent-head">
+                <span class="agent-avatar metric-agent-avatar" id="metricAgentAvatar">AI</span>
+                <h3>Agent</h3>
+              </div>
               <p class="metric-value" id="metricAgent">--</p>
               <p class="metric-meta" id="metricAgentMeta">--</p>
+              <div class="metric-agent-actions">
+                <button class="btn btn-small" id="setMainAgentAvatarBtn" type="button">Agent Pic URL</button>
+                <button class="btn btn-small" id="uploadMainAgentAvatarBtn" type="button">Upload</button>
+                <button class="btn btn-small" id="clearMainAgentAvatarBtn" type="button">Reset</button>
+              </div>
             </article>
             <article class="metric-card">
               <h3>Uptime</h3>
@@ -80,15 +132,93 @@
             </article>
           </div>
 
-          <div class="card-row two-up">
-            <article class="card">
+          <div class="card-row two-up overview-row overview-row-command" id="overviewCommandRow">
+            <article class="card overview-taskdesk">
+              <div class="card-head">
+                <h2>Task Desk + Notes</h2>
+                <button class="btn btn-accent btn-small" id="overviewBuildPlanBtn" type="button">Build Plan</button>
+              </div>
+              <div class="stack-gap">
+                <select id="overviewTaskSelect" class="input"></select>
+                <input id="overviewQuickTaskInput" class="input" type="text" placeholder="Or add a new high-priority task" />
+                <div class="life-inline-buttons">
+                  <button class="btn btn-ghost btn-small" id="overviewAddQuickTaskBtn" type="button">Add Task</button>
+                  <button class="btn btn-ghost btn-small" id="overviewPushSubtasksBtn" type="button">Push Subtasks</button>
+                </div>
+                <textarea id="overviewNotesInput" class="input life-textarea-sm" placeholder="Notes for Tiffanie + subagents (context, blockers, resources, asks)"></textarea>
+                <button class="btn btn-small" id="overviewSaveNotesBtn" type="button">Save Notes</button>
+              </div>
+              <div class="list" id="overviewTaskPlanList"></div>
+            </article>
+
+            <article class="card overview-actiondesk">
+              <div class="card-head">
+                <h2>Action Capture Inbox</h2>
+              </div>
+              <div class="stack-gap action-import-stack">
+                <details class="action-import-panel" open>
+                  <summary>Import from AI chats</summary>
+                  <div class="stack-gap">
+                    <textarea
+                      id="overviewChatImportInput"
+                      class="input life-textarea-sm"
+                      placeholder="Paste actions from ChatGPT, Claude, Gemini, etc."
+                    ></textarea>
+                    <button class="btn btn-small btn-accent" id="overviewImportChatActionsBtn" type="button">Import Chat Actions</button>
+                  </div>
+                </details>
+                <details class="action-import-panel">
+                  <summary>Import from browser tabs/pages</summary>
+                  <div class="stack-gap">
+                    <textarea
+                      id="overviewBrowserImportInput"
+                      class="input life-textarea-sm"
+                      placeholder="Paste open tabs, follow-ups, forms to submit, read/watch later items"
+                    ></textarea>
+                    <button class="btn btn-small btn-accent" id="overviewImportBrowserActionsBtn" type="button">Import Browser Actions</button>
+                  </div>
+                </details>
+              </div>
+              <div class="list" id="overviewActionFeedList"></div>
+            </article>
+          </div>
+
+          <div class="card-row overview-row overview-row-money" id="overviewMoneyRow">
+            <article class="card overview-moneydesk">
+              <div class="card-head">
+                <h2>Money Snapshot</h2>
+              </div>
+              <div class="stack-gap money-input-grid">
+                <input id="overviewMoneySpendableInput" class="input" type="number" min="0" step="0.01" placeholder="Spendable now ($)" />
+                <input id="overviewMoneyReceivableInput" class="input" type="number" min="0" step="0.01" placeholder="Receivables in progress ($)" />
+                <input id="overviewMoneyPipelineInput" class="input" type="number" min="0" step="0.01" placeholder="Pipeline potential ($)" />
+                <input id="overviewMoneyConfidenceInput" class="input" type="number" min="0" max="100" step="1" placeholder="Pipeline confidence (%)" />
+                <input id="overviewMoneyExpenseInput" class="input" type="number" min="0" step="0.01" placeholder="Monthly expenses ($)" />
+                <button class="btn btn-accent btn-small" id="overviewSaveMoneyBtn" type="button">Save</button>
+              </div>
+              <div class="list" id="overviewMoneySummaryList"></div>
+            </article>
+          </div>
+
+          <div class="card-row overview-row overview-row-showcase" id="overviewShowcaseRow">
+            <article class="card overview-pulse">
+              <div class="card-head">
+                <h2>Live Activity Pulse</h2>
+                <span class="muted" id="showcasePulseMeta">Tracking now</span>
+              </div>
+              <div class="list" id="showcasePulseList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up overview-row overview-row-status" id="overviewStatusRow">
+            <article class="card overview-active">
               <div class="card-head">
                 <h2>Active Work</h2>
                 <button class="btn btn-ghost btn-small" data-jump="panel-monitor">Open Monitor</button>
               </div>
               <div class="list" id="activeRunList"></div>
             </article>
-            <article class="card">
+            <article class="card overview-focus">
               <div class="card-head">
                 <h2>Current Focus</h2>
                 <button class="btn btn-ghost btn-small" data-jump="panel-planner">Open Planner</button>
@@ -98,8 +228,8 @@
           </div>
         </section>
 
-        <section class="panel" id="panel-planner">
-          <article class="card">
+        <section class="panel panel-planner" id="panel-planner">
+          <article class="card planner-master">
             <div class="card-head">
               <h2>Task Planning</h2>
               <div class="inline-controls">
@@ -127,7 +257,7 @@
               <button class="btn btn-accent" type="submit">Add Task</button>
             </form>
 
-            <div class="kanban" id="taskBoard">
+            <div class="kanban planner-board" id="taskBoard">
               <div class="kanban-col">
                 <h3>To Do</h3>
                 <div class="task-stack" id="taskCol-todo"></div>
@@ -148,8 +278,77 @@
           </article>
         </section>
 
-        <section class="panel" id="panel-comms">
-          <article class="card chat-card">
+        <section class="panel panel-comms" id="panel-comms">
+          <article class="card comms-hub">
+            <div class="card-head">
+              <h2>Comms Hub</h2>
+              <button class="btn btn-ghost btn-small" id="refreshCommsStatusBtn" type="button">Refresh Channels</button>
+            </div>
+            <div class="comms-grid">
+              <section class="comms-channel-card">
+                <h3>Text (Telegram)</h3>
+                <p class="muted" id="commsTelegramStatus">Checking Telegram channel...</p>
+                <input
+                  id="commsTelegramChatIdInput"
+                  class="input"
+                  type="text"
+                  placeholder="Chat ID (optional, uses default)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <textarea
+                  id="commsTelegramMessageInput"
+                  class="input life-textarea-sm"
+                  placeholder="Write a Telegram text to send from ZGC..."
+                ></textarea>
+                <button class="btn btn-accent btn-small" id="sendTelegramBtn" type="button">Send Text</button>
+              </section>
+
+              <section class="comms-channel-card">
+                <h3>Email</h3>
+                <p class="muted" id="commsEmailStatus">Checking email channel...</p>
+                <input id="commsEmailToInput" class="input" type="email" placeholder="to@example.com" autocomplete="email" />
+                <input id="commsEmailSubjectInput" class="input" type="text" placeholder="Email subject" />
+                <textarea
+                  id="commsEmailBodyInput"
+                  class="input life-textarea-sm"
+                  placeholder="Write your email message..."
+                ></textarea>
+                <button class="btn btn-accent btn-small" id="sendEmailBtn" type="button">Send Email</button>
+              </section>
+
+              <section class="comms-channel-card">
+                <h3>Call + Voice Chat</h3>
+                <p class="muted" id="commsCallStatus">Browser voice call mode is available.</p>
+                <div class="comms-inline-actions">
+                  <button class="btn btn-accent btn-small" id="openVoiceCallBtn" type="button">Open Voice Call</button>
+                </div>
+              </section>
+
+              <section class="comms-channel-card">
+                <h3>Video Chat + Meetings</h3>
+                <p class="muted" id="commsMeetingStatus">Create and open instant meeting rooms.</p>
+                <select id="commsMeetingProviderSelect" class="input">
+                  <option value="jitsi">Jitsi (Instant, Free)</option>
+                  <option value="google">Google Meet</option>
+                  <option value="zoom">Zoom (Configured URL)</option>
+                  <option value="custom">Custom URL</option>
+                </select>
+                <input id="commsMeetingTitleInput" class="input" type="text" placeholder="Meeting title" />
+                <input id="commsMeetingRoomInput" class="input" type="text" placeholder="Room name (optional)" />
+                <input id="commsMeetingCustomUrlInput" class="input" type="url" placeholder="Custom meeting URL (for custom provider)" />
+                <input id="commsMeetingLinkInput" class="input" type="text" placeholder="Meeting link appears here" readonly />
+                <div class="comms-inline-actions">
+                  <button class="btn btn-small" id="createMeetingBtn" type="button">Create Meeting</button>
+                  <button class="btn btn-small" id="openMeetingLinkBtn" type="button">Open</button>
+                  <button class="btn btn-small" id="copyMeetingLinkBtn" type="button">Copy Link</button>
+                  <button class="btn btn-accent btn-small" id="startVideoChatBtn" type="button">Start Video Chat</button>
+                </div>
+              </section>
+            </div>
+          </article>
+
+          <article class="card chat-card comms-master">
             <div class="card-head">
               <h2>Agent Communication</h2>
               <p class="muted">Direct command loop with run tracking</p>
@@ -165,9 +364,9 @@
           </article>
         </section>
 
-        <section class="panel" id="panel-controls">
-          <div class="card-row two-up">
-            <article class="card">
+        <section class="panel panel-controls" id="panel-controls">
+          <div class="card-row two-up controls-row controls-row-runtime">
+            <article class="card controls-runtime">
               <div class="card-head">
                 <h2>Runtime Agent Controls</h2>
                 <button class="btn btn-accent btn-small" id="saveAgentControlsBtn">Apply</button>
@@ -180,41 +379,900 @@
                 <label class="toggle-item"><input type="checkbox" id="toggle-researcherEnabled" /> Researcher</label>
                 <label class="toggle-item"><input type="checkbox" id="toggle-heartbeatEnabled" /> Heartbeat</label>
                 <label class="toggle-item"><input type="checkbox" id="toggle-agentChatEnabled" /> Chat Gateway</label>
+                <label class="toggle-item toggle-alert"><input type="checkbox" id="toggle-isPaused" /> PAUSE ZGC</label>
+                <label class="toggle-item toggle-alert"><input type="checkbox" id="toggle-subagentsPaused" /> PAUSE SUBAGENTS</label>
               </div>
             </article>
 
-            <article class="card">
+            <article class="card controls-model">
               <div class="card-head">
                 <h2>Model Control</h2>
               </div>
               <div class="stack-gap">
                 <select id="modelSelect" class="input"></select>
+                <p class="muted" id="modelSelectorMeta">Loading model telemetry...</p>
                 <button class="btn btn-accent" id="applyModelBtn">Set Active Model</button>
+                <div class="model-catalog" id="modelCatalogList"></div>
               </div>
             </article>
           </div>
 
-          <div class="card-row three-up">
-            <article class="card">
+          <div class="card-row two-up controls-row controls-row-plans">
+            <article class="card controls-plans">
+              <div class="card-head">
+                <h2>Plans & Access</h2>
+                <span class="badge" id="currentPlanBadge">Plan --</span>
+              </div>
+              <p class="muted" id="planSummaryText">Select a plan to configure access and unlock advanced capabilities.</p>
+              <div class="plan-toolbar">
+                <select id="planSelect" class="input slim"></select>
+                <button class="btn btn-accent" id="setPlanBtn" type="button">Switch Plan</button>
+                <button class="btn btn-ghost" id="toggleAppStoreModeBtn" type="button">App Store Safe: --</button>
+              </div>
+              <div class="plan-grid" id="planCatalogList"></div>
+            </article>
+
+            <article class="card controls-godmode">
+              <div class="card-head">
+                <h2>Godmode + Locked Features</h2>
+                <span class="badge needs_config" id="appStoreModeBadge">Mode --</span>
+              </div>
+              <p class="muted">Use direct purchase/download for full local-power workflows. Locked items stay visible for transparent upgrade paths.</p>
+              <div class="plan-toolbar">
+                <input
+                  id="godmodeKeyInput"
+                  class="input"
+                  type="text"
+                  placeholder="ZERO-GOD-XXXX-XXXX"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button class="btn btn-accent" id="activateGodmodeBtn" type="button">Activate Key</button>
+              </div>
+              <div class="plan-toolbar">
+                <button class="btn btn-ghost" id="godmodePurchaseBtn" type="button">Buy Godmode</button>
+                <button class="btn btn-ghost" id="godmodeDownloadBtn" type="button">Download Godmode Build</button>
+              </div>
+              <div class="list" id="lockedFeatureList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up controls-row controls-row-persona">
+            <article class="card controls-persona">
+              <div class="card-head">
+                <h2>Agent Voice + Personality</h2>
+                <button class="btn btn-accent btn-small" id="savePersonaSettingsBtn" type="button">Save Persona</button>
+              </div>
+              <div class="custom-grid two-col">
+                <label class="custom-field">
+                  <span>Main Agent Name</span>
+                  <input id="personaAgentNameInput" class="input" type="text" placeholder="Tiffanie" />
+                </label>
+                <label class="custom-field">
+                  <span>Voice Style</span>
+                  <input id="personaVoiceStyleInput" class="input" type="text" placeholder="Warm, confident, strategic" />
+                </label>
+                <label class="custom-field">
+                  <span>Voice Speed</span>
+                  <input id="personaVoiceSpeedInput" class="input" type="number" min="0.5" max="2" step="0.05" />
+                </label>
+                <label class="custom-field">
+                  <span>Voice Pitch</span>
+                  <input id="personaVoicePitchInput" class="input" type="number" min="-100" max="100" step="1" />
+                </label>
+                <label class="custom-field">
+                  <span>ElevenLabs Voice ID</span>
+                  <input id="personaVoiceIdInput" class="input" type="text" placeholder="Voice clone id" />
+                </label>
+                <label class="toggle-item">
+                  <input id="personaVoiceEnabledToggle" type="checkbox" />
+                  Voice Output Enabled
+                </label>
+              </div>
+              <label class="custom-field">
+                <span>System Prompt / Personality Directives</span>
+                <textarea
+                  id="personaSystemPromptInput"
+                  class="input life-textarea-sm"
+                  placeholder="Core instructions, style, and behavior preferences for the main agent."
+                ></textarea>
+              </label>
+              <div class="custom-grid two-col">
+                <label class="custom-field">
+                  <span>Verbosity (1-10)</span>
+                  <input id="personaVerbosityInput" class="input" type="number" min="1" max="10" step="1" />
+                </label>
+                <label class="custom-field">
+                  <span>Creativity (1-10)</span>
+                  <input id="personaCreativityInput" class="input" type="number" min="1" max="10" step="1" />
+                </label>
+                <label class="custom-field">
+                  <span>Formality (1-10)</span>
+                  <input id="personaFormalityInput" class="input" type="number" min="1" max="10" step="1" />
+                </label>
+                <label class="custom-field">
+                  <span>Humor (1-10)</span>
+                  <input id="personaHumorInput" class="input" type="number" min="1" max="10" step="1" />
+                </label>
+              </div>
+            </article>
+
+            <article class="card controls-datastores">
+              <div class="card-head">
+                <h2>Data + Content Locations</h2>
+                <button class="btn btn-accent btn-small" id="saveWorkspaceSettingsBtn" type="button">Save Locations</button>
+              </div>
+              <div class="custom-grid two-col">
+                <label class="custom-field">
+                  <span>Content Output Path</span>
+                  <input id="workspaceContentPathInput" class="input" type="text" placeholder="./output/content" />
+                </label>
+                <label class="custom-field">
+                  <span>Business Content Path</span>
+                  <input id="workspaceBusinessPathInput" class="input" type="text" placeholder="./business" />
+                </label>
+                <label class="custom-field">
+                  <span>Media Library Path</span>
+                  <input id="workspaceMediaPathInput" class="input" type="text" placeholder="./output/media" />
+                </label>
+                <label class="custom-field">
+                  <span>Exports / Backups Path</span>
+                  <input id="workspaceExportsPathInput" class="input" type="text" placeholder="./output/exports" />
+                </label>
+              </div>
+              <div class="connector-actions" style="margin-top:8px;">
+                <button class="btn btn-small" id="loadMemoryDbBtn" type="button">Load Memory DB</button>
+                <button class="btn btn-small" id="saveMemoryDbBtn" type="button">Save Memory DB</button>
+                <button class="btn btn-small" id="exportSkillsDbBtn" type="button">Export Skills JSON</button>
+                <button class="btn btn-small" id="refreshDatastoreInfoBtn" type="button">Refresh Store Map</button>
+              </div>
+              <label class="custom-field">
+                <span>Memory Database Editor</span>
+                <textarea
+                  id="memoryDbEditorInput"
+                  class="input custom-template-import"
+                  rows="8"
+                  placeholder="# Memory DB content will load here"
+                ></textarea>
+              </label>
+              <div class="list" id="datastoreMapList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up controls-row controls-row-customize">
+            <article class="card controls-customize-main">
+              <div class="card-head">
+                <h2>Customization Studio</h2>
+                <div class="connector-actions">
+                  <button class="btn btn-small" id="customApplyPresetBtn" type="button">Apply Preset</button>
+                  <button class="btn btn-accent btn-small" id="customSaveBtn" type="button">Save Theme</button>
+                  <button class="btn btn-small" id="customResetBtn" type="button">Reset</button>
+                </div>
+              </div>
+
+              <form id="customizationForm" class="customization-form">
+                <details class="custom-section" open>
+                  <summary>Identity + Presets</summary>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Preset</span>
+                      <select id="customPresetSelect" class="input">
+                        <option value="rose_glass">Rose Glass</option>
+                        <option value="noir_gold">Noir Gold</option>
+                        <option value="cotton_candy">Cotton Candy</option>
+                        <option value="crystal_blue">Crystal Blue</option>
+                      </select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Dashboard Name</span>
+                      <input id="customDashboardNameInput" class="input" type="text" placeholder="ZeroGravityClaw" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Avatar</span>
+                      <input id="customAvatarInput" class="input" type="text" maxlength="4" placeholder="🪐" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Avatar Image URL (optional)</span>
+                      <input id="customAvatarImageInput" class="input" type="text" placeholder="https://.../avatar.png" />
+                    </label>
+                    <div class="custom-field custom-avatar-tools" data-customization-skip-live="true">
+                      <span>Profile Photo Controls</span>
+                      <div class="custom-avatar-actions">
+                        <button class="btn btn-small" id="customUploadAvatarBtn" type="button">Upload Photo</button>
+                        <button class="btn btn-small" id="customClearAvatarImageBtn" type="button">Remove Photo</button>
+                      </div>
+                      <input id="customAvatarImageFileInput" type="file" accept="image/*" hidden />
+                    </div>
+                    <div class="custom-field custom-avatar-preview-wrap" data-customization-skip-live="true">
+                      <span>Profile Photo Preview</span>
+                      <div class="custom-avatar-preview" id="customAvatarPreview">GX</div>
+                    </div>
+                    <label class="custom-field">
+                      <span>Layout Mode</span>
+                      <select id="customLayoutModeSelect" class="input">
+                        <option value="balanced">Balanced</option>
+                        <option value="focus">Focus</option>
+                        <option value="studio">Studio</option>
+                      </select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Main Dashboard Panel</span>
+                      <select id="customStartupPanelSelect" class="input">
+                        <option value="panel-overview">Overview</option>
+                        <option value="panel-planner">Planner</option>
+                        <option value="panel-comms">Comms</option>
+                        <option value="panel-controls">Controls</option>
+                        <option value="panel-personal">Personal Ops</option>
+                        <option value="panel-life">Life OS</option>
+                        <option value="panel-monitor">Monitor</option>
+                      </select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Header Title</span>
+                      <input id="customTopbarTitleInput" class="input" type="text" placeholder="ZeroGravityClaw Mission HQ" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Header Subtitle</span>
+                      <input id="customTopbarSubtitleInput" class="input" type="text" placeholder="Model: llama..." />
+                    </label>
+                    <label class="custom-field">
+                      <span>Hero Kicker</span>
+                      <input id="customHeroKickerInput" class="input" type="text" placeholder="Mission Brief" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Hero Title</span>
+                      <input id="customHeroTitleInput" class="input" type="text" placeholder="Run your day in one screen" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Hero Subtitle</span>
+                      <input id="customHeroSubtitleInput" class="input" type="text" placeholder="Priorities, task breakdowns..." />
+                    </label>
+                  </div>
+                  <div class="custom-order-wrap">
+                    <article class="custom-order-col">
+                      <p class="custom-order-title">Sidebar Panels (drag to reorder)</p>
+                      <div class="custom-order-list" id="customPanelNavList"></div>
+                    </article>
+                    <article class="custom-order-col">
+                      <p class="custom-order-title">Overview Modules (drag to reorder)</p>
+                      <div class="custom-order-list" id="customOverviewModuleList"></div>
+                    </article>
+                  </div>
+                </details>
+
+                <details class="custom-section" open data-customization-skip-live="true">
+                  <summary>Template Library</summary>
+                  <p class="muted custom-template-help">
+                    Save full themes/layouts as reusable templates. Import/export JSON packs for quick restyling.
+                  </p>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Template Library</span>
+                      <select id="customTemplateSelect" class="input"></select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Template Name</span>
+                      <input
+                        id="customTemplateNameInput"
+                        class="input"
+                        type="text"
+                        maxlength="70"
+                        placeholder="My Signature Layout"
+                      />
+                    </label>
+                  </div>
+                  <div class="connector-actions custom-template-tools">
+                    <button class="btn btn-small" id="customApplyTemplateBtn" type="button">Apply Template</button>
+                    <button class="btn btn-small" id="customSaveTemplateBtn" type="button">Save Current as Template</button>
+                    <button class="btn btn-small" id="customDeleteTemplateBtn" type="button">Delete</button>
+                    <button class="btn btn-small" id="customExportTemplateBtn" type="button">Export JSON</button>
+                  </div>
+                  <div class="custom-grid two-col custom-import-wrap">
+                    <label class="custom-field">
+                      <span>Import Template JSON</span>
+                      <textarea
+                        id="customTemplateImportInput"
+                        class="input custom-template-import"
+                        rows="4"
+                        placeholder='{"templates":[{"name":"My Template","customization":{"presetId":"rose_glass"}}]}'
+                      ></textarea>
+                    </label>
+                    <div class="custom-field">
+                      <span>Import Actions</span>
+                      <div class="stack-gap">
+                        <button class="btn btn-small" id="customImportTemplateBtn" type="button">Import from Text</button>
+                        <button class="btn btn-small" id="customImportTemplateFileBtn" type="button">Import from File</button>
+                        <input id="customTemplateFileInput" class="input" type="file" accept=".json,application/json" hidden />
+                      </div>
+                    </div>
+                  </div>
+                  <p class="muted" id="customTemplateMeta">0 preset templates • 0 custom templates</p>
+                </details>
+
+                <details class="custom-section" data-customization-skip-live="true">
+                  <summary>Community Stylesheets</summary>
+                  <p class="muted custom-template-help">
+                    Import universal CSS from URLs, files, or pasted text. Apply on top of your selected template.
+                  </p>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Stylesheet URL</span>
+                      <input id="customStylesheetUrlInput" class="input" type="text" placeholder="https://.../theme.css" />
+                    </label>
+                    <div class="custom-field">
+                      <span>Stylesheet Actions</span>
+                      <div class="stack-gap">
+                        <button class="btn btn-small" id="customApplyStylesheetUrlBtn" type="button">Apply URL</button>
+                        <button class="btn btn-small" id="customDisableStylesheetBtn" type="button">Disable Custom CSS</button>
+                        <button class="btn btn-small" id="customImportStylesheetFileBtn" type="button">Import CSS File</button>
+                        <input id="customStylesheetFileInput" class="input" type="file" accept=".css,text/css" hidden />
+                      </div>
+                    </div>
+                  </div>
+                  <label class="custom-field">
+                    <span>Stylesheet CSS</span>
+                    <textarea
+                      id="customStylesheetCssInput"
+                      class="input custom-template-import"
+                      rows="6"
+                      placeholder=":root { --ui-primary: #ff4fb0; }"
+                    ></textarea>
+                  </label>
+                  <div class="connector-actions custom-template-tools">
+                    <button class="btn btn-small" id="customApplyStylesheetCssBtn" type="button">Apply CSS Text</button>
+                    <button class="btn btn-small" id="customClearStylesheetCssBtn" type="button">Clear CSS Text</button>
+                  </div>
+                  <p class="muted" id="customStylesheetMeta">No custom stylesheet active.</p>
+                </details>
+
+                <details class="custom-section" open>
+                  <summary>Colors + Background</summary>
+                  <div class="custom-grid colors-grid">
+                    <label class="custom-field"><span>Primary</span><input id="customPrimaryColorInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>Accent</span><input id="customAccentColorInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>Tertiary</span><input id="customTertiaryColorInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>BG Start</span><input id="customBgStartInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>BG Mid</span><input id="customBgMidInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>BG End</span><input id="customBgEndInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>Text</span><input id="customTextColorInput" class="input color-input" type="color" /></label>
+                    <label class="custom-field"><span>Muted Text</span><input id="customMutedColorInput" class="input color-input" type="color" /></label>
+                  </div>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Background Image URL (optional)</span>
+                      <input id="customBgImageUrlInput" class="input" type="text" placeholder="https://..." />
+                    </label>
+                    <label class="custom-field">
+                      <span>Background Image Opacity <strong id="customBgImageOpacityValue">0.25</strong></span>
+                      <input id="customBgImageOpacityRange" class="input" type="range" min="0" max="0.85" step="0.01" />
+                    </label>
+                  </div>
+                </details>
+
+                <details class="custom-section">
+                  <summary>Glass + Motion Effects</summary>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Blur <strong id="customGlassBlurValue">24</strong>px</span>
+                      <input id="customGlassBlurRange" class="input" type="range" min="8" max="50" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Saturation <strong id="customGlassSaturationValue">138</strong>%</span>
+                      <input id="customGlassSaturationRange" class="input" type="range" min="80" max="220" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Surface Opacity <strong id="customSurfaceOpacityValue">0.68</strong></span>
+                      <input id="customSurfaceOpacityRange" class="input" type="range" min="0.3" max="0.95" step="0.01" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Border Alpha <strong id="customBorderAlphaValue">0.34</strong></span>
+                      <input id="customBorderAlphaRange" class="input" type="range" min="0.1" max="0.9" step="0.01" />
+                    </label>
+                  </div>
+                  <div class="custom-grid three-col">
+                    <label class="toggle-item"><input id="customMotionToggle" type="checkbox" /> Motion Enabled</label>
+                    <label class="toggle-item"><input id="customAmbientToggle" type="checkbox" /> Ambient FX</label>
+                    <label class="toggle-item"><input id="customOrbsToggle" type="checkbox" /> Background Orbs</label>
+                  </div>
+                </details>
+
+                <details class="custom-section">
+                  <summary>Layout + Typography</summary>
+                  <div class="custom-grid two-col">
+                    <label class="custom-field">
+                      <span>Sidebar Width <strong id="customSidebarWidthValue">310</strong>px</span>
+                      <input id="customSidebarWidthRange" class="input" type="range" min="240" max="430" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Max Width <strong id="customMaxWidthValue">1760</strong>px</span>
+                      <input id="customMaxWidthRange" class="input" type="range" min="1180" max="2200" step="10" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Grid Gap <strong id="customGapValue">12</strong>px</span>
+                      <input id="customGapRange" class="input" type="range" min="6" max="30" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Corner Radius <strong id="customRadiusValue">14</strong>px</span>
+                      <input id="customRadiusRange" class="input" type="range" min="6" max="34" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Card Padding <strong id="customCardPaddingValue">12</strong>px</span>
+                      <input id="customCardPaddingRange" class="input" type="range" min="8" max="24" step="1" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Base Scale <strong id="customBaseScaleValue">1.00</strong>x</span>
+                      <input id="customBaseScaleRange" class="input" type="range" min="0.88" max="1.18" step="0.01" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Heading Scale <strong id="customHeadingScaleValue">1.00</strong>x</span>
+                      <input id="customHeadingScaleRange" class="input" type="range" min="0.9" max="1.25" step="0.01" />
+                    </label>
+                    <label class="custom-field">
+                      <span>Main Font</span>
+                      <select id="customMainFontSelect" class="input">
+                        <option value="Manrope">Manrope</option>
+                        <option value="Outfit">Outfit</option>
+                        <option value="Space Grotesk">Space Grotesk</option>
+                        <option value="Sora">Sora</option>
+                      </select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Display Font</span>
+                      <select id="customDisplayFontSelect" class="input">
+                        <option value="Fraunces">Fraunces</option>
+                        <option value="Playfair Display">Playfair Display</option>
+                        <option value="Cormorant Garamond">Cormorant Garamond</option>
+                        <option value="DM Serif Display">DM Serif Display</option>
+                      </select>
+                    </label>
+                    <label class="custom-field">
+                      <span>Mono Font</span>
+                      <select id="customMonoFontSelect" class="input">
+                        <option value="JetBrains Mono">JetBrains Mono</option>
+                        <option value="IBM Plex Mono">IBM Plex Mono</option>
+                        <option value="Space Mono">Space Mono</option>
+                      </select>
+                    </label>
+                  </div>
+                </details>
+              </form>
+            </article>
+
+            <article class="card controls-customize-preview">
+              <div class="card-head">
+                <h2>Live Theme Preview</h2>
+              </div>
+              <div class="theme-preview-block">
+                <p class="theme-preview-title" id="customPreviewTitle">ZeroGravityClaw</p>
+                <p class="muted" id="customPreviewMeta">Balanced layout • Rose glass • Motion on</p>
+                <div class="theme-preview-swatches" id="customPreviewSwatches"></div>
+              </div>
+              <div class="list" id="customSummaryList"></div>
+            </article>
+          </div>
+
+          <div class="card-row three-up controls-row controls-row-libraries">
+            <article class="card controls-tools">
               <div class="card-head"><h2>Tools</h2></div>
               <div class="toggle-list" id="toolToggleList"></div>
             </article>
 
-            <article class="card">
+            <article class="card controls-providers">
               <div class="card-head"><h2>Providers</h2></div>
               <div class="toggle-list" id="providerToggleList"></div>
             </article>
 
-            <article class="card">
+            <article class="card controls-skills">
               <div class="card-head"><h2>Skills</h2></div>
               <div class="toggle-list" id="skillToggleList"></div>
             </article>
           </div>
+
+          <div class="card-row two-up controls-row controls-row-elite">
+            <article class="card controls-elite-main">
+              <div class="card-head">
+                <h2>Elite Agent Team</h2>
+                <span class="muted" id="eliteTeamUpdatedAt">Last update: --</span>
+              </div>
+
+              <div class="elite-summary-grid">
+                <article class="elite-stat">
+                  <h3>Members</h3>
+                  <p id="eliteTeamMemberCount">--</p>
+                </article>
+                <article class="elite-stat">
+                  <h3>Always-On</h3>
+                  <p id="eliteTeamAlwaysOnCount">--</p>
+                </article>
+                <article class="elite-stat">
+                  <h3>On-Demand</h3>
+                  <p id="eliteTeamOnDemandCount">--</p>
+                </article>
+                <article class="elite-stat">
+                  <h3>Total Runs</h3>
+                  <p id="eliteTeamRunCount">--</p>
+                </article>
+              </div>
+
+              <form class="stack-gap" id="eliteAgentRunForm">
+                <select id="eliteAgentSelect" class="input"></select>
+                <textarea
+                  id="eliteAgentMessageInput"
+                  class="input elite-run-input"
+                  placeholder="Prompt this specialist (example: Build my highest ROI plan for this week)."
+                ></textarea>
+                <button class="btn btn-accent" type="submit">Run Specialist</button>
+              </form>
+
+              <div class="list" id="eliteRunResult" style="margin-top: 10px;"></div>
+            </article>
+
+            <article class="card controls-elite-roster">
+              <div class="card-head">
+                <h2>Autonomous Spawn + Learning</h2>
+                <button class="btn btn-ghost btn-small" id="refreshEliteTeamBtn" type="button">Refresh</button>
+              </div>
+              <p class="muted">
+                Specialist agents are auto-routed by intent prediction and continuously improve from run outcomes.
+              </p>
+              <div class="list elite-roster" id="eliteTeamList"></div>
+            </article>
+          </div>
         </section>
 
-        <section class="panel" id="panel-monitor">
-          <div class="card-row two-up">
-            <article class="card">
+        <section class="panel active panel-personal" id="panel-personal">
+          <div class="card-row two-up personal-row personal-row-intel">
+            <article class="card personal-intel personal-mood">
+              <div class="card-head">
+                <h2>Mood + Productivity Intelligence</h2>
+                <button class="btn btn-ghost btn-small" id="syncPersonalBtn">Sync Personal Hub</button>
+              </div>
+              <div class="metric-grid personal-mini-grid">
+                <article class="metric-card">
+                  <h3>Mood</h3>
+                  <p class="metric-value" id="personalMoodScore">--</p>
+                  <p class="metric-meta" id="personalMoodMeta">Awaiting data</p>
+                </article>
+                <article class="metric-card">
+                  <h3>Productivity</h3>
+                  <p class="metric-value" id="personalProductivityScore">--</p>
+                  <p class="metric-meta" id="personalProductivityMeta">Awaiting data</p>
+                </article>
+              </div>
+              <p class="muted" id="personalApproach">Run sync to generate adaptive guidance.</p>
+
+              <form class="stack-gap" id="moodCheckinForm">
+                <label class="inline-controls" for="moodCheckinRange">Manual mood check-in</label>
+                <input id="moodCheckinRange" type="range" min="0" max="100" value="65" />
+                <input id="moodCheckinNote" class="input" type="text" placeholder="Optional note (focus, stress, blockers)" />
+                <button class="btn btn-accent" type="submit">Save Mood Check-in</button>
+              </form>
+            </article>
+
+            <article class="card personal-intel personal-reco">
+              <div class="card-head">
+                <h2>Personal Recommendations</h2>
+              </div>
+              <div class="list" id="personalRecommendationList"></div>
+              <div class="card-head" style="margin-top: 12px;">
+                <h2>App Workflow Suggestions</h2>
+                <button class="btn btn-ghost btn-small" id="refreshAppsBtn">Refresh Apps</button>
+              </div>
+              <div class="list" id="appRecommendationList"></div>
+              <div class="card-head" style="margin-top: 12px;">
+                <h2>Run Workflows</h2>
+              </div>
+              <div class="list" id="workflowActionList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up personal-row personal-row-feed">
+            <article class="card personal-calendar">
+              <div class="card-head"><h2>Calendar</h2></div>
+              <div class="list" id="personalCalendarList"></div>
+            </article>
+            <article class="card personal-email">
+              <div class="card-head"><h2>Email Review Queue</h2></div>
+              <div class="list" id="personalEmailList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up personal-row personal-row-discovery">
+            <article class="card personal-news">
+              <div class="card-head"><h2>Personalized News</h2></div>
+              <div class="list" id="personalNewsList"></div>
+            </article>
+            <article class="card personal-promos">
+              <div class="card-head"><h2>Freebies & Promos</h2></div>
+              <div class="list" id="personalPromoList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up personal-row personal-row-integration">
+            <article class="card personal-connectors">
+              <div class="card-head"><h2>Integrations + Webhooks</h2></div>
+              <div class="list" id="personalConnectorList"></div>
+              <div class="list" id="personalWebhookList" style="margin-top: 10px;"></div>
+            </article>
+            <article class="card personal-apps">
+              <div class="card-head"><h2>Installed Mac Apps</h2></div>
+              <div class="list" id="personalMacAppsList"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel panel-life" id="panel-life">
+          <div class="card-row two-up life-row life-row-foundation">
+            <article class="card life-hero-card life-foundation life-main">
+              <div class="card-head">
+                <h2>Boss Mom Life OS</h2>
+                <button class="btn btn-ghost btn-small" id="lifeRefreshBtn">Refresh Life Board</button>
+              </div>
+              <p class="muted">A healing, high-performance life dashboard designed for balance, growth, and momentum.</p>
+              <div class="life-profile-grid">
+                <input id="lifeProfileNameInput" class="input" type="text" placeholder="Your display name" />
+                <input id="lifeProfileVibeInput" class="input" type="text" placeholder="Current vibe (example: calm, focused, unstoppable)" />
+                <button class="btn btn-accent" id="lifeSaveProfileBtn" type="button">Save Vibe</button>
+              </div>
+              <p class="life-celebration" id="lifeCelebrationLine">You are building a beautiful life one aligned move at a time.</p>
+              <textarea
+                id="lifeAgentMemoryInput"
+                class="input life-textarea life-textarea-sm"
+                placeholder="Agent memory capsule: important context about your life, preferences, goals, constraints, and how you want support."
+              ></textarea>
+              <button class="btn btn-accent" id="lifeSaveMemoryBtn" type="button">Save Agent Memory</button>
+              <div class="stack-gap" style="margin-top:10px;">
+                <input id="lifeDailyIntentInput" class="input" type="text" placeholder="Today's intention (example: protect my peace and move one goal forward)" />
+                <button class="btn btn-accent" id="lifeSaveIntentBtn" type="button">Save Intention</button>
+              </div>
+              <div class="list" id="lifeNudgeList" style="margin-top:10px;"></div>
+              <div class="card-head" style="margin-top:10px;">
+                <h2>Personal Photos</h2>
+              </div>
+              <div class="life-photo-tools">
+                <input id="lifePhotoInput" class="input" type="file" accept="image/*" />
+                <input id="lifePhotoCaptionInput" class="input" type="text" placeholder="Caption (cute moment, win, memory)" />
+                <button class="btn btn-accent" id="lifeAddPhotoBtn" type="button">Add Photo</button>
+              </div>
+              <div class="life-photo-grid" id="lifePhotoGallery"></div>
+            </article>
+
+            <article class="card life-foundation life-radar">
+              <div class="card-head">
+                <h2>Balance + Recovery Radar</h2>
+              </div>
+              <div class="life-radar-grid">
+                <label class="life-range-label">Energy <input id="lifeEnergyRange" type="range" min="0" max="100" value="60" /></label>
+                <label class="life-range-label">Focus <input id="lifeFocusRange" type="range" min="0" max="100" value="55" /></label>
+                <label class="life-range-label">Stress <input id="lifeStressRange" type="range" min="0" max="100" value="45" /></label>
+                <label class="life-range-label">Sleep Quality <input id="lifeSleepRange" type="range" min="0" max="100" value="52" /></label>
+              </div>
+              <button class="btn btn-accent" id="lifeUpdateRadarBtn" type="button" style="margin-top:10px;">Update Radar</button>
+              <div class="list" id="lifeRadarSummaryList" style="margin-top:10px;"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up life-row life-row-focus">
+            <article class="card life-focus-card">
+              <div class="card-head">
+                <h2>ADHD Focus + Burnout Killers</h2>
+              </div>
+              <div class="stack-gap">
+                <input id="lifeFocusTaskInput" class="input" type="text" placeholder="One tiny next step (no overwhelm)" />
+                <select id="lifeFocusMinutesSelect" class="input">
+                  <option value="15">15 minute sprint</option>
+                  <option value="25" selected>25 minute sprint</option>
+                  <option value="40">40 minute deep block</option>
+                </select>
+                <div class="life-inline-buttons">
+                  <button class="btn btn-accent" id="lifeStartFocusBtn" type="button">Start Sprint</button>
+                  <button class="btn btn-ghost" id="lifeResetFocusBtn" type="button">Reset</button>
+                </div>
+              </div>
+              <div class="life-focus-display" id="lifeFocusTimerDisplay">25:00</div>
+              <p class="muted" id="lifeFocusMeta">No active sprint. Start tiny and stack wins.</p>
+              <div class="list" id="lifeMicroActionList"></div>
+            </article>
+
+            <article class="card life-care-card">
+              <div class="card-head">
+                <h2>Self-Care + DIY Therapy</h2>
+              </div>
+              <div class="stack-gap">
+                <input id="lifeSelfCareInput" class="input" type="text" placeholder="Add a self-care checkpoint" />
+                <button class="btn btn-accent" id="lifeAddSelfCareBtn" type="button">Add Checkpoint</button>
+              </div>
+              <div class="list life-checklist" id="lifeSelfCareChecklist"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up life-row life-row-writing">
+            <article class="card life-writing-card">
+              <div class="card-head">
+                <h2>Writer + Memoir Studio</h2>
+                <button class="btn btn-ghost btn-small" id="lifeNewPromptBtn" type="button">New Prompt</button>
+              </div>
+              <p class="muted" id="lifeWritingPrompt">Prompt will appear here.</p>
+              <p class="muted life-note">Reflective support tool only; for clinical mental health support use licensed professionals.</p>
+              <select id="lifeJournalType" class="input">
+                <option value="memoir">Memoir Draft</option>
+                <option value="journal">Journal Reflection</option>
+                <option value="healing">Healing Letter (private)</option>
+                <option value="coaching">Life Coaching Insight</option>
+              </select>
+              <textarea id="lifeJournalInput" class="input life-textarea" placeholder="Write without perfection..."></textarea>
+              <button class="btn btn-accent" id="lifeSaveJournalBtn" type="button">Save Entry</button>
+              <div class="list" id="lifeJournalList"></div>
+            </article>
+
+            <article class="card life-wins-card">
+              <div class="card-head">
+                <h2>Wins + Happy Moments Archive</h2>
+              </div>
+              <div class="stack-gap">
+                <input id="lifeWinTitleInput" class="input" type="text" placeholder="Win title (small or huge)" />
+                <input id="lifeWinNoteInput" class="input" type="text" placeholder="Why this matters" />
+                <select id="lifeWinCategorySelect" class="input">
+                  <option value="healing">Healing</option>
+                  <option value="parenting">Parenting</option>
+                  <option value="writing">Writing</option>
+                  <option value="business">Business</option>
+                  <option value="education">Education</option>
+                </select>
+                <button class="btn btn-accent" id="lifeAddWinBtn" type="button">Add Win</button>
+              </div>
+              <div class="list" id="lifeWinsList"></div>
+            </article>
+          </div>
+
+          <div class="card-row three-up life-row life-row-parenting">
+            <article class="card life-parenting-card">
+              <div class="card-head"><h2>Parenting Command Board</h2></div>
+              <div class="stack-gap">
+                <input id="lifeParentTaskInput" class="input" type="text" placeholder="Add mom task / routine item" />
+                <button class="btn btn-accent" id="lifeAddParentTaskBtn" type="button">Add Parenting Task</button>
+              </div>
+              <div class="list life-checklist" id="lifeParentingList"></div>
+            </article>
+
+            <article class="card life-degree-card">
+              <div class="card-head"><h2>Degree + Career Accelerator</h2></div>
+              <div class="stack-gap">
+                <input id="lifeDegreeTaskInput" class="input" type="text" placeholder="Add degree/career move" />
+                <button class="btn btn-accent" id="lifeAddDegreeTaskBtn" type="button">Add Milestone</button>
+              </div>
+              <div class="list life-checklist" id="lifeDegreeList"></div>
+            </article>
+
+            <article class="card life-credit-card">
+              <div class="card-head"><h2>Credit, Identity & Safety</h2></div>
+              <div class="stack-gap">
+                <input id="lifeCreditTaskInput" class="input" type="text" placeholder="Add credit or identity protection task" />
+                <button class="btn btn-accent" id="lifeAddCreditTaskBtn" type="button">Add Protection Task</button>
+              </div>
+              <div class="list life-checklist" id="lifeCreditList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up life-row life-row-mission">
+            <article class="card life-mission-card">
+              <div class="card-head"><h2>Mission Builder (Nonprofit + B Corp + Church)</h2></div>
+              <div class="stack-gap">
+                <input id="lifeMissionTaskInput" class="input" type="text" placeholder="Add mission / operations task" />
+                <button class="btn btn-accent" id="lifeAddMissionTaskBtn" type="button">Add Mission Task</button>
+              </div>
+              <div class="list life-checklist" id="lifeMissionList"></div>
+            </article>
+
+            <article class="card life-resocial-card">
+              <div class="card-head"><h2>Resocializing + Content Match</h2></div>
+              <div class="stack-gap">
+                <input id="lifeInterestsInput" class="input" type="text" placeholder="Interests/watch topics (comma separated)" />
+                <div class="life-inline-buttons">
+                  <button class="btn btn-accent" id="lifeSaveInterestsBtn" type="button">Save Interests</button>
+                  <button class="btn btn-ghost" id="lifeGenerateContentBtn" type="button">Refresh Suggestions</button>
+                </div>
+              </div>
+              <div class="list life-checklist" id="lifeSocialList"></div>
+              <div class="list" id="lifeContentList"></div>
+            </article>
+          </div>
+
+          <div class="card-row three-up life-row life-row-planner">
+            <article class="card life-reminders-card">
+              <div class="card-head"><h2>Life Planner + Reminders</h2></div>
+              <div class="stack-gap">
+                <input id="lifeReminderTextInput" class="input" type="text" placeholder="Reminder title" />
+                <input id="lifeReminderDateInput" class="input" type="datetime-local" />
+                <button class="btn btn-accent" id="lifeAddReminderBtn" type="button">Add Reminder</button>
+              </div>
+              <div class="list life-checklist" id="lifeReminderList"></div>
+            </article>
+
+            <article class="card life-revenue-card">
+              <div class="card-head"><h2>Revenue + Opportunity Tracker</h2></div>
+              <div class="stack-gap">
+                <input id="lifeMoneyIdeaInput" class="input" type="text" placeholder="Opportunity, offer, grant, product, or service idea" />
+                <select id="lifeMoneyStageSelect" class="input">
+                  <option value="idea">Idea</option>
+                  <option value="validate">Validate</option>
+                  <option value="build">Build</option>
+                  <option value="launch">Launch</option>
+                </select>
+                <button class="btn btn-accent" id="lifeAddMoneyIdeaBtn" type="button">Add Opportunity</button>
+              </div>
+              <div class="list" id="lifeMoneyIdeaList"></div>
+            </article>
+
+            <article class="card life-quotes-card">
+              <div class="card-head">
+                <h2>Affirmations + Quotes</h2>
+                <button class="btn btn-ghost btn-small" id="lifeNewQuoteBtn" type="button">New Quote</button>
+              </div>
+              <p class="life-quote-display" id="lifeQuoteDisplay">Quote of the moment.</p>
+              <div class="stack-gap">
+                <input id="lifeCustomQuoteInput" class="input" type="text" placeholder="Add your own affirmation or quote" />
+                <button class="btn btn-accent" id="lifeSaveQuoteBtn" type="button">Save Quote</button>
+              </div>
+              <div class="list" id="lifeQuoteList"></div>
+            </article>
+          </div>
+
+          <div class="card-row three-up life-row life-row-vision">
+            <article class="card life-slideshow-card">
+              <div class="card-head">
+                <h2>Cute Slideshow</h2>
+                <button class="btn btn-ghost btn-small" id="lifeShuffleSlideshowBtn" type="button">Shuffle</button>
+              </div>
+              <div class="life-slideshow-frame" id="lifeSlideshowFrame">
+                <p class="muted">Add photos above to start your slideshow.</p>
+              </div>
+              <p class="muted" id="lifeSlideshowCaption">No photo selected yet.</p>
+              <div class="life-inline-buttons">
+                <button class="btn btn-ghost btn-small" id="lifePrevSlideBtn" type="button">Prev</button>
+                <button class="btn btn-ghost btn-small" id="lifePlayPauseSlideBtn" type="button">Play</button>
+                <button class="btn btn-ghost btn-small" id="lifeNextSlideBtn" type="button">Next</button>
+              </div>
+            </article>
+
+            <article class="card life-vision-card">
+              <div class="card-head"><h2>Vision Board + Manifesting</h2></div>
+              <div class="stack-gap">
+                <input id="lifeVisionItemInput" class="input" type="text" placeholder="Manifestation or vision statement" />
+                <input id="lifeVisionTagInput" class="input" type="text" placeholder="Tag (example: healing, finance, family, purpose)" />
+                <button class="btn btn-accent" id="lifeAddVisionItemBtn" type="button">Pin Vision</button>
+              </div>
+              <div class="life-vision-grid" id="lifeVisionBoard"></div>
+            </article>
+
+            <article class="card life-astro-card">
+              <div class="card-head"><h2>Astro, Tarot + History</h2></div>
+              <div class="life-inline-buttons">
+                <button class="btn btn-ghost btn-small" id="lifePullAstroBtn" type="button">Astro Insight</button>
+                <button class="btn btn-ghost btn-small" id="lifePullTarotBtn" type="button">Tarot Card</button>
+                <button class="btn btn-ghost btn-small" id="lifeNextHistoryBtn" type="button">Next Fact</button>
+              </div>
+              <div class="list">
+                <div class="list-item">
+                  <h4>Astrology</h4>
+                  <p id="lifeAstroCard">Tap "Astro Insight" for a gentle cosmic prompt.</p>
+                </div>
+                <div class="list-item">
+                  <h4>Tarot</h4>
+                  <p id="lifeTarotCard">Tap "Tarot Card" for reflective guidance.</p>
+                </div>
+                <div class="list-item">
+                  <h4>History Highlight</h4>
+                  <p id="lifeHistoryCard">Tap "Next Fact" for Black history and fun world history.</p>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel panel-monitor" id="panel-monitor">
+          <div class="card-row two-up monitor-row monitor-row-top">
+            <article class="card monitor-runs">
               <div class="card-head">
                 <h2>Run History</h2>
                 <button class="btn btn-ghost btn-small" id="refreshRunsBtn">Refresh</button>
@@ -229,7 +1287,7 @@
               </div>
             </article>
 
-            <article class="card">
+            <article class="card monitor-system">
               <div class="card-head">
                 <h2>System</h2>
                 <button class="btn btn-ghost btn-small" id="refreshSystemBtn">Refresh</button>
@@ -238,7 +1296,34 @@
             </article>
           </div>
 
-          <article class="card">
+          <article class="card monitor-terminal">
+            <div class="card-head">
+              <h2>Multi-Terminal Commander</h2>
+              <div class="terminal-actions">
+                <input id="termNewName" class="input btn-small" type="text" placeholder="Session name" />
+                <button class="btn btn-accent btn-small" id="termSpawnBtn">Spawn</button>
+              </div>
+            </div>
+            <div class="terminal-tabs" id="termTabs">
+              <!-- Tabs added dynamically -->
+            </div>
+            <div class="terminal-screen" id="termScreen">
+              <pre id="termOutput">Select or spawn a terminal session...</pre>
+            </div>
+            <div class="terminal-input-row">
+              <span class="term-prompt">❯</span>
+              <input id="termInput" class="input" type="text" placeholder="Send command..." />
+            </div>
+          </article>
+
+          <article class="card monitor-runtime">
+            <div class="card-head">
+              <h2>Runtime Health + Self-Healing</h2>
+            </div>
+            <div class="list" id="runtimeEventList"></div>
+          </article>
+
+          <article class="card monitor-activity">
             <div class="card-head">
               <h2>Activity Feed</h2>
             </div>
@@ -248,6 +1333,7 @@
       </main>
     </div>
 
+    <input id="agentAvatarFileInput" type="file" accept="image/*" hidden />
     <div class="toast-rack" id="toastRack"></div>
     <script src="app.js"></script>
   </body>

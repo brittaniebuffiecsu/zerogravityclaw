@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZGC Launch Kit</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        --bg: #0c1226;
+        --panel: #111a34;
+        --text: #eaf0ff;
+        --muted: #b7c6ea;
+        --border: rgba(145, 177, 255, 0.24);
+        --accent: #5e8dff;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: "Space Grotesk", "Segoe UI", sans-serif;
+        color: var(--text);
+        background: radial-gradient(880px 460px at 8% 6%, rgba(94, 141, 255, 0.26), transparent 72%), var(--bg);
+      }
+      .shell {
+        width: min(1020px, calc(100vw - 20px));
+        margin: 16px auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: linear-gradient(160deg, rgba(20, 31, 62, 0.9), rgba(14, 22, 45, 0.88));
+        padding: 14px;
+      }
+      h1, h2, h3 { margin: 0; }
+      h1 { font-size: 1.8rem; }
+      h2 { font-size: 1.2rem; margin-bottom: 10px; }
+      p { color: var(--muted); line-height: 1.52; margin: 7px 0 0; }
+      ul, ol { margin: 8px 0 0; color: var(--muted); line-height: 1.5; }
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 7px;
+        padding: 1px 5px;
+      }
+      .kicker {
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+        font-size: 0.72rem;
+        color: #b7d5ff;
+      }
+      .grid {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      @media (max-width: 900px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+      .copy-box {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 10px;
+        background: rgba(18, 28, 56, 0.7);
+      }
+      .copy-box p { margin: 0; color: #d8e4ff; }
+      .top-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        text-decoration: none;
+        color: #f4f9ff;
+        border: 1px solid rgba(191, 215, 255, 0.4);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 0.84rem;
+        background: linear-gradient(100deg, rgba(94, 141, 255, 0.8), rgba(82, 202, 216, 0.76));
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <section class="card">
+        <p class="kicker">ZeroGravityClaw</p>
+        <h1>Public Launch Kit</h1>
+        <p>All content and steps needed to ship now: product positioning, pricing, technical launch checklist, app-store path, and campaign copy.</p>
+        <div class="top-actions" style="margin-top:10px;">
+          <a class="btn" href="/landing.html">Open Website</a>
+          <a class="btn" href="/index.html">Open App</a>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h2>Instant Launch Checklist</h2>
+          <ol>
+            <li>Build personal/public bundles: <code>npm run app:build:personal</code> and <code>npm run app:build:public</code>.</li>
+            <li>Publish website assets from <code>src/dashboard/public</code> and set TLS + domain.</li>
+            <li>Enable starter onboarding emails and payment links for each tier.</li>
+            <li>Connect analytics, error tracking, and webhook alerting.</li>
+            <li>Run release smoke test: signup, tier upgrade, Godmode key activation, workflow execution.</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>Technical Requirements</h2>
+          <ul>
+            <li>Node 20+, npm, and stable internet for model APIs.</li>
+            <li>macOS for desktop automation features.</li>
+            <li>HTTPS domain for production website and webhook endpoints.</li>
+            <li>API keys configured for selected providers.</li>
+            <li>PWA + Capacitor wrapper path for iOS/Android delivery.</li>
+          </ul>
+        </article>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h2>Licensing + Compliance</h2>
+          <ul>
+            <li>Use your own brand legal pages: Privacy Policy, Terms of Service, Refund Policy.</li>
+            <li>Disclose third-party API usage in policy docs (LLM, email, webhook, analytics).</li>
+            <li>Keep App Store-safe mode enabled for public app-store builds.</li>
+            <li>Route full-power features to direct Godmode distribution channel.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h2>Cross-Platform Mobile Delivery</h2>
+          <ol>
+            <li>Publish website + app over HTTPS.</li>
+            <li>Enable PWA install assets (manifest + service worker).</li>
+            <li>Wrap with Capacitor for App Store / Play Store packages.</li>
+            <li>Submit with App Store-safe entitlements for store builds.</li>
+            <li>Offer direct Godmode license + download outside store listing.</li>
+          </ol>
+        </article>
+      </section>
+
+      <section class="card">
+        <h2>Positioning + Pitch</h2>
+        <div class="copy-box">
+          <p>
+            ZeroGravityClaw is an elite autonomous AI operations platform built to help beginners and pros ship faster.
+            It started as a safe hybrid of OpenClaw (ClawDBot), Agent Zero, and AntiGravity, then evolved into a stronger
+            self-built platform that continuously self-improves, self-fixes, self-evaluates, self-learns, and protects user systems.
+          </p>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h2>Store Listing Description</h2>
+          <div class="copy-box">
+            <p>
+              ZeroGravityClaw helps you run projects, automate workflows, and manage life + business operations from one intuitive dashboard.
+              Beginner-friendly no-code controls meet advanced professional-grade automation, personalization, monitoring, and integrations.
+            </p>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Homepage Hero Copy</h2>
+          <div class="copy-box">
+            <p>
+              Elite autonomous intelligence that is affordable, adaptable, and built to evolve with you.
+              Launch faster, automate smarter, and run everything from one command layer.
+            </p>
+          </div>
+        </article>
+      </section>
+
+      <section class="card">
+        <h2>Promo Copy</h2>
+        <div class="grid">
+          <div class="copy-box">
+            <p><strong>Ad 1:</strong> "3-day trial. Build more, stress less. ZeroGravityClaw turns your goals into autonomous execution."</p>
+          </div>
+          <div class="copy-box">
+            <p><strong>Ad 2:</strong> "No-code simple. Elite when needed. One platform for planning, execution, and AI-powered growth."</p>
+          </div>
+          <div class="copy-box">
+            <p><strong>Social Post:</strong> "From idea to execution in one dashboard. ZGC is now live with affordable tiered access and full personalization."</p>
+          </div>
+          <div class="copy-box">
+            <p><strong>Investor Line:</strong> "ZGC is a self-evolving AI ops layer combining productivity, automation, and personalization for mass-market affordability."</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

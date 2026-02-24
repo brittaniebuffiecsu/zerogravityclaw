@@ -90,12 +90,18 @@ async function generateElevenLabsSpeech(text: string, voiceId: string, apiKey: s
 /**
  * Generates speech using the high-quality, free Microsoft Edge TTS engine.
  */
-async function generateEdgeSpeech(text: string): Promise<Buffer> {
-    console.log(`🎙️ [Edge Voice Engine] Synthesizing speech via Microsoft Edge TTS...`);
+async function generateEdgeSpeech(text: string, style?: string): Promise<Buffer> {
+    console.log(`🎙️ [Edge Voice Engine] Synthesizing speech via Microsoft Edge TTS…`);
     
+    // Map user style to Edge TTS voices
+    let edgeVoice = "en-US-AriaNeural"; // Default Elegantish
+    if (style?.toLowerCase().includes("soulful")) edgeVoice = "en-US-JennyNeural";
+    if (style?.toLowerCase().includes("elegant")) edgeVoice = "en-US-AriaNeural";
+    if (style?.toLowerCase().includes("bad bitch")) edgeVoice = "en-US-SteffanNeural"; 
+
     try {
         const tts = new MsEdgeTTS();
-        await tts.setMetadata("en-US-AriaNeural", OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+        await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
         const dirPath = path.join(os.tmpdir(), `edge_tts_${Date.now()}`);
         fs.mkdirSync(dirPath, { recursive: true });
         
@@ -107,7 +113,7 @@ async function generateEdgeSpeech(text: string): Promise<Buffer> {
         fs.unlinkSync(filePath);
         fs.rmdirSync(dirPath);
         
-        console.log(`✅ [Edge Voice Engine] Generated ${buffer.byteLength} bytes of high-quality audio.`);
+        console.log(`✅ [Edge Voice Engine] Generated ${buffer.byteLength} bytes (${edgeVoice}).`);
         return buffer;
     } catch (err: any) {
         console.warn("⚠️ Edge TTS failed. Attempting macOS native 'say' fallback.", err.message);
@@ -191,7 +197,7 @@ async function generateMacNativeSpeech(text: string): Promise<Buffer> {
 
     // 3. High-Quality Fallback: MS Edge TTS (Free)
     try {
-      return await generateEdgeSpeech(text);
+      return await generateEdgeSpeech(text, settings.personality?.voice?.style);
     } catch {
       // 4. Absolute Fallback: 100% Offline Native macOS `say`
       return generateMacNativeSpeech(text);

@@ -1,0 +1,103 @@
+import { runAgent } from "../agent.js";
+import { logActivity } from "../dashboard/activity-log.js";
+import type { BaseChannel, IncomingMessage, OutboundMessage } from "./types.js";
+
+export class CommunicationHub {
+  private channels: Map<string, BaseChannel> = new Map();
+  private static instance: CommunicationHub;
+
+  private constructor() {}
+
+  public static getInstance(): CommunicationHub {
+    if (!CommunicationHub.instance) {
+      CommunicationHub.instance = new CommunicationHub();
+    }
+    return CommunicationHub.instance;
+  }
+
+  public registerChannel(channel: BaseChannel): void {
+    console.log(`📡 Registering channel: ${channel.name} (${channel.id})`);
+    this.channels.set(channel.id, channel);
+  }
+
+  public async initialize(): Promise<void> {
+    console.log("🚀 Initializing Communication Hub...");
+    for (const channel of this.channels.values()) {
+      if (channel.isEnabled) {
+        try {
+          await channel.initialize();
+          console.log(`  ✅ Channel Ready: ${channel.name}`);
+        } catch (error) {
+          console.error(`  ❌ Failed to initialize ${channel.name}:`, error);
+        }
+      } else {
+        console.log(`  💤 Channel Disabled: ${channel.name}`);
+      }
+    }
+  }
+
+  public async handleIncoming(message: IncomingMessage): Promise<void> {
+    logActivity("message", "inbound", message.content, {
+      channel: message.channelType,
+      id: message.channelId,
+      user: message.userName || message.userId,
+    });
+
+    try {
+      // Process through the central agent
+      const response = await runAgent(message.content);
+
+      // Route response back to the same channel/chat
+      await this.sendResponse({
+        channelId: message.channelId,
+        chatId: message.chatId,
+        content: response,
+      });
+    } catch (error) {
+      console.error(`💥 Hub error processing message from ${message.channelId}:`, error);
+      await this.sendResponse({
+        channelId: message.channelId,
+        chatId: message.chatId,
+        content: "⚠️ I encountered an error processing your request. Please try again later.",
+      });
+    }
+  }
+
+  public async sendResponse(outbound: OutboundMessage): Promise<boolean> {
+    const channel = this.channels.get(outbound.channelId);
+    if (!channel) {
+      console.error(`❌ Cannot send response: Channel ${outbound.channelId} not found.`);
+      return false;
+    }
+
+    if (!channel.isEnabled) {
+      console.error(`❌ Cannot send response: Channel ${channel.name} is disabled.`);
+      return false;
+    }
+
+    try {
+      return await channel.sendMessage(outbound);
+    } catch (error) {
+      console.error(`❌ Failed to send message via ${channel.name}:`, error);
+      return false;
+    }
+  }
+
+  public async broadcast(content: string): Promise<void> {
+    console.log(`📢 Broadcasting message to all active channels...`);
+    for (const channel of this.channels.values()) {
+      if (channel.isEnabled) {
+        // This is a simplified broadcast. In reality, we'd need a list of 'active chats' or a 'primary admin chat'.
+        // For now, we rely on channels knowing their default admin chat.
+        // We'll pass a null or 0 chatId and let the channel decide.
+        await this.sendResponse({
+          channelId: channel.id,
+          chatId: 0, 
+          content,
+        }).catch(() => {});
+      }
+    }
+  }
+}
+
+export const commsHub = CommunicationHub.getInstance();

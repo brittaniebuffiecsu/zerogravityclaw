@@ -27,6 +27,19 @@ import { brainParserDefinition, brainParser } from "./brain-parser.js";
 import { coreSchedulerDefinition, coreScheduler } from "./core-scheduler.js";
 import { speakTextDefinition, speakText } from "./speak.js";
 import { cloneVoiceDefinition, cloneVoice } from "./voice-clone.js";
+import { bossBriefDefinition, bossBrief } from "./email-triage.js";
+import { runUserIntelligenceUpdate } from "./user-intelligence.js";
+import { runBusinessScout } from "./business/scout.js";
+import { generateBusinessContent } from "./business/factory.js";
+import { generateOutreachEmail } from "./business/outreach.js";
+import { badBitchModeDefinition, badBitchMode } from "./bad-bitch-mode.js";
+import {
+  terminalSpawnDefinition, terminalSpawn,
+  terminalInputDefinition, terminalInput,
+  terminalReadDefinition, terminalRead,
+  terminalListDefinition, terminalList,
+} from "./terminal.js";
+import { canUseTool, getAllowedToolNames } from "../subscription.js";
 
 // ── Tool Definitions (sent to LLM) ──────────────────────────────
 export const toolDefinitions: ChatCompletionTool[] = [
@@ -52,7 +65,83 @@ export const toolDefinitions: ChatCompletionTool[] = [
   coreSchedulerDefinition,
   speakTextDefinition,
   cloneVoiceDefinition,
+  bossBriefDefinition,
+  badBitchModeDefinition,
+  terminalSpawnDefinition,
+  terminalInputDefinition,
+  terminalReadDefinition,
+  terminalListDefinition,
+  {
+    type: "function",
+    function: {
+      name: "business_scout",
+      description: "Autonomous opportunity scouting for leads, partners, and investors.",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: { type: "string", description: "The business niche or topic to scout for." }
+        },
+        required: ["topic"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "content_factory",
+      description: "Autonomous content generation for blogs, socials, and technical platforms.",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: { type: "string", description: "The topic to write about." },
+          platform: { type: "string", enum: ["blog", "social", "github", "forum"], description: "The platform target." }
+        },
+        required: ["topic", "platform"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "outreach_engine",
+      description: "Autonomous generation of personalized outreach emails for sales, investment, or partnerships.",
+      parameters: {
+        type: "object",
+        properties: {
+          target: { type: "string", description: "The person or entity to reach out to." },
+          context: { type: "string", description: "Background info or goal for the outreach." }
+        },
+        required: ["target", "context"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "user_intelligence",
+      description: "Proactively scan browser signals (history/bookmarks) to learn and update user habits/interests.",
+      parameters: {
+        type: "object",
+        properties: {},
+        required: []
+      }
+    }
+  }
 ];
+
+export function getToolDefinitionsForCurrentPlan(): ChatCompletionTool[] {
+  return toolDefinitions.filter((tool) => {
+    const name = tool.function?.name;
+    if (!name) return false;
+    return canUseTool(name).allowed;
+  });
+}
+
+export function getDisabledToolNamesForCurrentPlan(): string[] {
+  const all = Object.keys(toolHandlers);
+  const allowed = new Set(getAllowedToolNames(all));
+  return all.filter((name) => !allowed.has(name));
+}
 
 // ── Tool Executor Map ────────────────────────────────────────────
 type ToolHandler = (args: Record<string, unknown>) => string | Promise<string>;
@@ -81,12 +170,27 @@ const toolHandlers: Record<string, ToolHandler> = {
   core_scheduler: (args) => coreScheduler(args as { action: string }),
   speak_text: (args) => speakText(args as { text: string; voice?: string }),
   clone_voice: (args) => cloneVoice(args as { name: string; description?: string; sampleFilePaths: string[] }),
+  boss_brief: (args) => bossBrief(args as { maxCount?: number }),
+  user_intelligence: () => runUserIntelligenceUpdate().then(() => "Intelligence cycle initiated, boo! I'm learning more about you now."),
+  business_scout: (args) => runBusinessScout((args as any).topic),
+  content_factory: (args) => generateBusinessContent((args as any).topic, (args as any).platform),
+  outreach_engine: (args) => generateOutreachEmail((args as any).target, (args as any).context),
+  bad_bitch_mode: (args) => badBitchMode(args as any),
+  terminal_spawn: terminalSpawn,
+  terminal_input: terminalInput,
+  terminal_read: terminalRead,
+  terminal_list: terminalList,
 };
 
 /**
  * Execute a tool by name with the given arguments.
  */
 export async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
+  const gate = canUseTool(name);
+  if (!gate.allowed) {
+    return `🔒 Tool "${name}" is locked in the current tier/build mode. ${gate.reason || ""}`.trim();
+  }
+
   const handler = toolHandlers[name];
   if (!handler) {
     return `Unknown tool: "${name}". Available tools: ${Object.keys(toolHandlers).join(", ")}`;

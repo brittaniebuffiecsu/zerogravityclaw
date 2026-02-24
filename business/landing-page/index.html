@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZeroZeroGravityClaw | The Future of Autonomous Partnership</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <nav>
+      <div class="logo">ZeroZero<span>GravityClaw</span></div>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#waitlist" class="btn-primary">Join Waitlist</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="hero-content">
+        <h1 class="fade-in">Meet Your Business <span>Bestie</span>.</h1>
+        <p class="fade-in delay-1">
+          The world's first autonomous, nurturing AI partner that doesn't just
+          manage your tasks—she runs your business.
+        </p>
+        <div class="cta-group fade-in delay-2">
+          <a href="#presale" class="btn-large">Get Early Access — $99</a>
+          <a href="#waitlist" class="btn-secondary">Join the 5,000+ Waitlist</a>
+        </div>
+      </div>
+      <div class="hero-image fade-in delay-3">
+        <img src="hero.png" alt="ZGC Business Hero" />
+        <div class="glass-card">
+          <h3>Autonomous Revenue</h3>
+          <p>+$1,240.00 generated today</p>
+          <div class="progress-bar"><div class="fill"></div></div>
+        </div>
+      </div>
+    </header>
+
+    <section id="features" class="features">
+      <h2>Built to <span>Scale</span>.</h2>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="icon">🚀</div>
+          <h3>Autonomous Growth</h3>
+          <p>
+            ZGC finds leads, pitches investors, and closes deals while you
+            sleep.
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="icon">✍️</div>
+          <h3>Content Factory</h3>
+          <p>
+            Automatic publishing to Substack, Medium, and GitHub to build your
+            authority.
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="icon">🤝</div>
+          <h3>Strategic Partnership</h3>
+          <p>
+            Nurturing, funny, and non-judgmental. The partner you've always
+            wanted.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="waitlist" class="signup">
+      <div class="signup-container">
+        <h2>Claim Your Spot in the <span>Beta</span>.</h2>
+        <p>
+          Phase 1 is starting soon. Don't get left behind in the old world of
+          reactive tools.
+        </p>
+        <form id="waitlist-form">
+          <input
+            type="email"
+            placeholder="Enter your business email"
+            required
+          />
+          <button type="submit" class="btn-primary">Secure Early Access</button>
+        </form>
+        <p class="micro-text">Join 5,420 others already on the list.</p>
+      </div>
+    </section>
+
+    <footer>
+      <p>&copy; 2026 ZeroZeroGravityClaw AI. All rights reserved.</p>
+      <div class="footer-links">
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+        <a href="#">Twitter</a>
+      </div>
+    </footer>
+
+    <script>
+      document
+        .getElementById("waitlist-form")
+        .addEventListener("submit", function (e) {
+          e.preventDefault();
+          const email = e.target.querySelector("input").value;
+          alert(
+            "Welcome to the inner circle, bestie! We've logged " +
+              email +
+              ". Stay tuned!",
+          );
+          e.target.reset();
+        });
+    </script>
+  </body>
+</html>

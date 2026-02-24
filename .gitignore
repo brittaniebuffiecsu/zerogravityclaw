@@ -24,6 +24,12 @@ Thumbs.db
 # Logs
 *.log
 .gravityclaw.pid
+.gravityclaw-tunnel.pid
+tunnel.txt
+
+# Local tooling artifacts
+.playwright-cli/
+output/
 
 # Local data (dashboard settings, activity logs)
 data/

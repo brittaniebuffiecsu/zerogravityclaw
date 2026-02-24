@@ -4,14 +4,51 @@
 // Inspired by Agent Zero's autonomous retry and learning patterns.
 
 import { chat } from "./llm.js";
-import { toolDefinitions, executeTool } from "./tools/index.js";
+import { executeTool, getToolDefinitionsForCurrentPlan } from "./tools/index.js";
 import { config } from "./config.js";
-import { analyzeTask, runMultiAgent } from "./multi-agent.js";
+import { analyzeTask, requiresCollectiveWorkflow, runMultiAgent } from "./multi-agent.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { getMemoryContext, addMemory } from "./memory.js";
 import { summarizeOlderMessages } from "./context-manager.js";
 import { CAPABILITIES } from "./feature-flags.js";
+import {
+  buildEliteRolePrompt,
+  recordEliteAgentLearning,
+  recordEliteAgentRun,
+  suggestEliteMembersForMessage,
+} from "./elite-agent-team.js";
+import { getControlCenterState } from "./dashboard/control-center.js";
 import type { ChatCompletionMessageParam } from "./llm.js";
+
+function enforcePublicReleaseReview(userMessage: string, response: string): string {
+  const publishIntent = /\b(publish|public|post|upload|release|tweet|linkedin|youtube|press)\b/i.test(userMessage);
+  if (!publishIntent) return response;
+
+  const riskyMarkers = [
+    /\bdefam(at|e|ory)\b/i,
+    /\bprivacy violation\b/i,
+    /\billegal\b/i,
+    /\bwithout consent\b/i,
+    /\bhate speech\b/i,
+    /\bharass(ment)?\b/i,
+    /\bdoxx/i,
+  ];
+
+  const hasRisk = riskyMarkers.some((pattern) => pattern.test(response));
+  if (!hasRisk) return response;
+
+  return [
+    "⏸️ PUBLICATION REVIEW REQUIRED",
+    "Potential legal/professional risk detected for public publishing.",
+    "Review this draft and reply with one of:",
+    "- `RESUME_APPROVED` (publish as-is)",
+    "- `MODIFY_PLAN` (revise safely)",
+    "- `TERMINATE_ACTION` (cancel publishing task)",
+    "",
+    "Draft Preview:",
+    response,
+  ].join("\n");
+}
 
 /**
  * Run the agent for a single user message.
@@ -19,17 +56,46 @@ import type { ChatCompletionMessageParam } from "./llm.js";
  * Returns the final text response.
  */
 export async function runAgent(userMessage: string, systemInstruction?: string): Promise<string> {
-  // Step 1: Ask the Coordinator if this needs multi-agent
-  const decision = await analyzeTask(userMessage);
-
-  if (decision.mode === "multi" && decision.subtasks.length > 0 && CAPABILITIES.autonomous_loop()) {
-    // Complex task → delegate to multi-agent pipeline
-    logActivity("system", "internal", `Multi-agent mode activated (${decision.subtasks.length} subtasks)`);
-    return runMultiAgent(userMessage);
+  // Step 0: Check if global agent is paused
+  const controls = getControlCenterState().agentControls;
+  if (controls.isPaused) {
+    return "⏸️ ZGC is currently paused. Please resume via dashboard or /resume to continue.";
   }
 
+  // Step 1: Ask the Coordinator if this needs multi-agent
+  const decision = await analyzeTask(userMessage);
+  const forceCollective = requiresCollectiveWorkflow(userMessage);
+  
+  // Step 1.5: Check if subagents are paused
+  if (controls.subagentsPaused && (decision.mode === "multi" || forceCollective)) {
+    console.log("👥 Subagents paused, falling back to solo agent flow.");
+  }
+  
+  const specialistHints = suggestEliteMembersForMessage(userMessage, 2);
+  const leadSpecialist = specialistHints[0];
+
+  if (!controls.subagentsPaused && ((decision.mode === "multi" && decision.subtasks.length > 0) || forceCollective)) {
+    // Complex task → delegate to multi-agent pipeline
+    logActivity("system", "internal", `Multi-agent mode activated (${decision.subtasks.length} subtasks)`);
+    const multiResult = await runMultiAgent(userMessage, decision);
+    return enforcePublicReleaseReview(userMessage, multiResult);
+  }
+
+  const specialistInstruction = leadSpecialist
+    ? `${buildEliteRolePrompt(leadSpecialist.name)}\nIf the request spans multiple domains, autonomously delegate with call_subordinate where useful.`
+    : "";
+  const combinedInstruction = [systemInstruction, specialistInstruction].filter(Boolean).join("\n\n");
+
   // Simple task → solo agent loop (existing behavior)
-  return runSoloAgent(userMessage, systemInstruction);
+  const result = await runSoloAgent(userMessage, combinedInstruction || undefined);
+  if (leadSpecialist) {
+    recordEliteAgentRun(leadSpecialist.name);
+    recordEliteAgentLearning(leadSpecialist.name, [
+      `Solo route selected for "${userMessage.slice(0, 90)}" after intent prediction.`,
+      `Recent result preview: ${result.replace(/\s+/g, " ").slice(0, 180)}`,
+    ]);
+  }
+  return enforcePublicReleaseReview(userMessage, result);
 }
 
 /**
@@ -37,6 +103,11 @@ export async function runAgent(userMessage: string, systemInstruction?: string):
  * LLM → tool calls → results → (self-correct if error) → LLM → … → final text.
  */
 export async function runSoloAgent(userMessage: string, systemInstruction?: string): Promise<string> {
+  const controls = getControlCenterState().agentControls;
+  if (controls.isPaused) {
+    return "⏸️ Agent loop is currently paused.";
+  }
+  const toolDefinitions = getToolDefinitionsForCurrentPlan();
   const messages: ChatCompletionMessageParam[] = [
     { role: "user", content: userMessage },
   ];
@@ -55,11 +126,28 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
     // Compress older messages if context is getting too large
     const compressedMessages = await summarizeOlderMessages(messages);
 
-    const response = await chat({
-      messages: compressedMessages,
-      tools: toolDefinitions,
-      systemPrompt: systemInstruction,
-    });
+    let response;
+    let attempts = 0;
+    while (attempts < 3) {
+      try {
+        response = await chat({
+          messages: compressedMessages,
+          tools: toolDefinitions,
+          systemPrompt: systemInstruction,
+        });
+        break;
+      } catch (err: any) {
+        attempts++;
+        if (err.status === 429 && attempts < 3) {
+          console.warn(`  ⏳ Rate limit hit (429), retrying attempt ${attempts}/3 in 2s…`);
+          await new Promise(r => setTimeout(r, 2000 * attempts));
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    if (!response) throw new Error("Failed to get response after retries.");
 
     const choice = response.choices[0];
     const message = choice.message;
@@ -100,6 +188,15 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
 
       logActivity("tool_call", "internal", `${name}(${argsStr ?? "{}"})`, { tool: name });
       logActivity("tool_result", "internal", result, { tool: name });
+
+      if (result.startsWith("⏸️")) {
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: result,
+        });
+        return result;
+      }
 
       // ── Self-Correction Logic (Phase 18) ──────────────────────
       const isError = result.startsWith(`Tool "${name}" failed:`);
@@ -153,7 +250,7 @@ export async function spawnSubAgent(task: string, role: string = "Specialist Sub
   console.log(`\n🤖 [Sub-Agent Deployed] Role: ${role} | Task: ${task.substring(0, 50)}...`);
   
   const instruction = `
-You are a highly specialized ${role} deployed by the primary ZeroZeroZeroGravityClaw agent.
+You are a highly specialized ${role} deployed by the primary agent, Tiffanie.
 Your ONLY goal is to solve the following requested task autonomously.
 You do not need to converse with the user. You only report back to the primary agent.
 Output ONLY the final result, data, or code required. No pleasantries.

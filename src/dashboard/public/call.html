@@ -4,174 +4,297 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Voice Call Mode — ZeroZeroGravityClaw</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
     <style>
+      :root {
+        --call-bg-0: #0f0617;
+        --call-bg-1: #1c0d26;
+        --call-bg-2: #2e1236;
+        --call-text: #fff2fb;
+        --call-muted: #dfc2da;
+        --call-accent: #ff63b8;
+        --call-gold: #f7d8a4;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
       body {
         margin: 0;
-        height: 100vh;
+        min-height: 100vh;
         overflow: hidden;
         display: flex;
-        flex-direction: column;
         justify-content: center;
         align-items: center;
-        background: radial-gradient(circle at center, #1a1a2e 0%, #0d0d1a 100%);
-        color: var(--text-color);
+        background:
+          radial-gradient(900px 520px at 8% 6%, rgba(255, 99, 184, 0.26), transparent 72%),
+          radial-gradient(680px 460px at 92% 14%, rgba(247, 216, 164, 0.22), transparent 70%),
+          radial-gradient(620px 420px at 52% 88%, rgba(146, 209, 255, 0.16), transparent 72%),
+          linear-gradient(145deg, var(--call-bg-0), var(--call-bg-1) 46%, var(--call-bg-2));
+        color: var(--call-text);
         font-family: 'Inter', sans-serif;
       }
+
       .nav-bar {
-        position: absolute;
+        position: fixed;
         top: 0;
         left: 0;
         width: 100%;
-        padding: 20px;
+        padding: 16px 20px;
         display: flex;
         justify-content: space-between;
+        align-items: center;
+        backdrop-filter: blur(14px);
+        background: linear-gradient(180deg, rgba(20, 10, 27, 0.86), rgba(20, 10, 27, 0.3));
+        border-bottom: 1px solid rgba(255, 216, 164, 0.2);
+        z-index: 10;
       }
+
       .back-btn {
-        background: rgba(255,255,255,0.1);
-        color: white;
-        border: none;
-        padding: 8px 16px;
-        border-radius: 8px;
-        cursor: pointer;
+        color: #ffe6f4;
+        border: 1px solid rgba(255, 216, 164, 0.34);
+        background: rgba(82, 42, 88, 0.72);
+        padding: 8px 14px;
+        border-radius: 10px;
         text-decoration: none;
-        font-weight: 500;
-        transition: 0.2s;
+        font-size: 0.86rem;
+        font-weight: 600;
+        transition: 180ms ease;
       }
+
       .back-btn:hover {
-        background: rgba(255,255,255,0.2);
+        transform: translateY(-1px);
+        border-color: rgba(255, 238, 208, 0.6);
       }
+
+      .call-shell {
+        width: min(920px, calc(100vw - 28px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        padding: 88px 20px 24px;
+        border-radius: 28px;
+        border: 1px solid rgba(255, 216, 164, 0.26);
+        background:
+          radial-gradient(560px 260px at 90% -8%, rgba(255, 99, 184, 0.14), transparent 72%),
+          radial-gradient(420px 190px at -10% 0%, rgba(247, 216, 164, 0.13), transparent 72%),
+          linear-gradient(165deg, rgba(70, 34, 78, 0.74), rgba(41, 22, 49, 0.68));
+        box-shadow: 0 24px 58px rgba(6, 3, 12, 0.46);
+      }
+
+      .status-text {
+        font-size: 0.88rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--call-muted);
+      }
+
       .orb-container {
         position: relative;
-        width: 200px;
-        height: 200px;
+        width: 250px;
+        height: 250px;
         display: flex;
         justify-content: center;
         align-items: center;
-        margin-bottom: 40px;
+        perspective: 1000px;
       }
+
       .orb {
-        width: 150px;
-        height: 150px;
+        width: 170px;
+        height: 170px;
         border-radius: 50%;
-        background: linear-gradient(135deg, var(--primary), var(--accent));
-        box-shadow: 0 0 40px var(--primary);
-        font-size: 5rem;
+        background:
+          radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.55), transparent 45%),
+          linear-gradient(135deg, var(--call-accent), #ff89c9 48%, var(--call-gold));
+        box-shadow:
+          0 0 0 1px rgba(255, 242, 223, 0.3),
+          0 22px 44px rgba(8, 4, 13, 0.46),
+          0 0 42px rgba(255, 99, 184, 0.46);
+        font-size: 4.8rem;
         display: flex;
         justify-content: center;
         align-items: center;
-        transition: all 0.2s ease-out;
-        z-index: 10;
         user-select: none;
+        transform-style: preserve-3d;
+        animation: orbFloat 4.8s ease-in-out infinite;
+        transition: 200ms ease;
       }
+
+      .orb::after {
+        content: "";
+        position: absolute;
+        inset: 16px;
+        border-radius: inherit;
+        border: 1px solid rgba(255, 255, 255, 0.34);
+        transform: translateZ(18px);
+      }
+
       .ripple {
         position: absolute;
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        width: 150px;
-        height: 150px;
+        width: 170px;
+        height: 170px;
         border-radius: 50%;
-        border: 2px solid var(--primary);
+        border: 1px solid rgba(255, 216, 164, 0.42);
         opacity: 0;
+        animation: ringPulse 2.6s infinite ease-out;
         pointer-events: none;
       }
-      @keyframes rippleEffect {
-        0% { width: 150px; height: 150px; opacity: 0.8; }
-        100% { width: 300px; height: 300px; opacity: 0; }
+
+      .orb-container.listening .ripple,
+      .orb-container.speaking .ripple {
+        opacity: 1;
       }
-      .orb.speaking .ripple {
-        animation: rippleEffect 1.5s infinite linear;
+
+      .orb-container.listening .orb {
+        box-shadow:
+          0 0 0 1px rgba(233, 255, 245, 0.45),
+          0 20px 46px rgba(8, 4, 13, 0.5),
+          0 0 64px rgba(0, 238, 190, 0.52);
+        background:
+          radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.62), transparent 45%),
+          linear-gradient(135deg, #00f0ca, #58cbff 58%, #b6f4ff);
       }
-      .orb.listening {
-        box-shadow: 0 0 80px #00ffcc;
-        background: linear-gradient(135deg, #00ffcc, #0099ff);
+
+      .orb-container.speaking .orb {
+        box-shadow:
+          0 0 0 1px rgba(255, 240, 223, 0.45),
+          0 22px 48px rgba(8, 4, 13, 0.52),
+          0 0 72px rgba(255, 153, 89, 0.52);
       }
-      
-      .status-text {
-        font-size: 1.2rem;
-        font-weight: 500;
-        letter-spacing: 2px;
-        text-transform: uppercase;
-        color: var(--text-muted);
-        margin-bottom: 20px;
-        transition: 0.3s;
-      }
-      
+
       .transcript-container {
-        width: 80%;
-        max-width: 600px;
-        min-height: 80px;
+        width: min(760px, 100%);
+        min-height: 110px;
         text-align: center;
-        font-size: 1.1rem;
-        line-height: 1.5;
-        color: rgba(255,255,255,0.8);
-        background: rgba(0,0,0,0.3);
-        padding: 20px;
-        border-radius: 12px;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255,255,255,0.05);
+        font-size: 1rem;
+        line-height: 1.55;
+        color: rgba(255, 255, 255, 0.9);
+        border-radius: 14px;
+        border: 1px solid rgba(255, 216, 164, 0.24);
+        background: linear-gradient(165deg, rgba(62, 31, 70, 0.72), rgba(35, 20, 43, 0.7));
+        padding: 16px 18px;
+        backdrop-filter: blur(12px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
       }
-      
+
       .push-to-talk-btn {
-        margin-top: 50px;
-        width: 80px;
-        height: 80px;
+        margin-top: 6px;
+        width: 82px;
+        height: 82px;
         border-radius: 50%;
-        background: rgba(255, 255, 255, 0.1);
-        border: 2px solid rgba(255, 255, 255, 0.2);
-        color: white;
+        border: 1px solid rgba(255, 216, 164, 0.44);
+        background: linear-gradient(130deg, rgba(89, 45, 97, 0.8), rgba(66, 33, 73, 0.72));
+        color: #fff5fc;
         font-size: 2rem;
         cursor: pointer;
         outline: none;
         display: flex;
         justify-content: center;
         align-items: center;
-        transition: 0.2s;
-        box-shadow: 0 10px 20px rgba(0,0,0,0.3);
-      }
-      .push-to-talk-btn:hover {
-        background: rgba(255, 255, 255, 0.2);
-        transform: scale(1.05);
-      }
-      .push-to-talk-btn:active, .push-to-talk-btn.recording {
-        background: #ff3366;
-        border-color: #ff3366;
-        box-shadow: 0 0 30px rgba(255, 51, 102, 0.6);
-        transform: scale(0.95);
-      }
-      
-      .helper-text {
-        margin-top: 15px;
-        font-size: 0.85rem;
-        color: var(--text-muted);
+        transition: 180ms ease;
+        box-shadow: 0 14px 28px rgba(6, 3, 12, 0.44);
       }
 
+      .push-to-talk-btn:hover {
+        transform: translateY(-2px) scale(1.03);
+      }
+
+      .push-to-talk-btn:active,
+      .push-to-talk-btn.recording {
+        background: linear-gradient(135deg, #ff4f95, #ff8d6e);
+        border-color: rgba(255, 241, 219, 0.65);
+        box-shadow: 0 0 38px rgba(255, 79, 149, 0.5);
+        transform: scale(0.96);
+      }
+
+      .helper-text {
+        margin-top: 4px;
+        font-size: 0.8rem;
+        color: var(--call-muted);
+      }
+
+      @keyframes ringPulse {
+        0% {
+          width: 170px;
+          height: 170px;
+          opacity: 0.7;
+        }
+        100% {
+          width: 330px;
+          height: 330px;
+          opacity: 0;
+        }
+      }
+
+      @keyframes orbFloat {
+        0%,
+        100% {
+          transform: translate3d(0, 0, 0) rotateX(0deg);
+        }
+        50% {
+          transform: translate3d(0, -8px, 0) rotateX(6deg);
+        }
+      }
+
+      @media (max-width: 760px) {
+        .nav-bar {
+          padding: 12px 14px;
+        }
+
+        .call-shell {
+          width: calc(100vw - 16px);
+          border-radius: 20px;
+          padding: 72px 12px 16px;
+        }
+
+        .orb-container {
+          width: 210px;
+          height: 210px;
+        }
+
+        .orb {
+          width: 146px;
+          height: 146px;
+          font-size: 4.1rem;
+        }
+
+        .transcript-container {
+          font-size: 0.92rem;
+        }
+      }
     </style>
   </head>
   <body>
-    
     <div class="nav-bar">
       <a href="/" class="back-btn">← Exit Call</a>
       <div style="color: var(--text-muted); font-size: 0.9rem;">Voice Call Mode (ElevenLabs)</div>
     </div>
-    
-    <div class="status-text" id="statusMessage">Connecting...</div>
 
-    <div class="orb-container">
-      <div class="ripple"></div>
-      <div class="ripple" style="animation-delay: 0.5s;"></div>
-      <div class="ripple" style="animation-delay: 1.0s;"></div>
-      <div class="orb" id="avatarOrb">🪐</div>
-    </div>
+    <main class="call-shell">
+      <div class="status-text" id="statusMessage">Connecting...</div>
 
-    <div class="transcript-container" id="transcriptBox">
-      Ready. Hold the microphone button below or hold Spacebar to speak.
-    </div>
+      <div class="orb-container" id="callOrbContainer">
+        <div class="ripple"></div>
+        <div class="ripple" style="animation-delay: 0.5s;"></div>
+        <div class="ripple" style="animation-delay: 1.0s;"></div>
+        <div class="orb" id="avatarOrb">🪐</div>
+      </div>
 
-    <button class="push-to-talk-btn" id="pttBtn" title="Hold to talk">🎤</button>
-    <div class="helper-text">Hold SPACEBAR or tap the button to speak</div>
+      <div class="transcript-container" id="transcriptBox">
+        Ready. Hold the microphone button below or hold Spacebar to speak.
+      </div>
+
+      <button class="push-to-talk-btn" id="pttBtn" title="Hold to talk">🎤</button>
+      <div class="helper-text">Hold SPACEBAR or tap the button to speak</div>
+    </main>
 
     <script src="/call.js"></script>
   </body>

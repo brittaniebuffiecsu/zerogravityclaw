@@ -61,11 +61,19 @@ fi
 rsync -a \
   --exclude=".git" \
   --exclude="dist" \
+  --exclude=".DS_Store" \
   --exclude=".gemini" \
   --exclude=".agent" \
   --exclude="gravityclaw-desktop/node_modules" \
+  --exclude="gravityclaw-desktop/dist" \
+  --exclude="gravityclaw-desktop/dist-electron" \
   --exclude=".env" \
   --exclude="data" \
+  --exclude="src/tts-server/venv" \
+  --exclude="node_modules/.cache" \
+  --exclude="__pycache__" \
+  --exclude="*.pyc" \
+  --exclude="*.pyo" \
   --exclude="*.log" \
   "${PROJECT_ROOT}/" "${APP_APP}/"
 
@@ -83,6 +91,8 @@ BUNDLED_START="\${RESOURCES_DIR}/app/scripts/start-gravityclaw.sh"
 
 export GRAVITYCLAW_NODE_BIN="\${BUNDLED_NODE}"
 export BUILD_TYPE="${BUILD_TYPE}"
+export GRAVITYCLAW_APP_BUNDLE=1
+export GRAVITYCLAW_AUTO_INSTALL_LAUNCH_AGENT=1
 
 if [[ ! -f "\${BUNDLED_NODE}" ]]; then
   /usr/bin/osascript -e 'display alert "ZeroGravityClaw error" message "Bundled Node.js binary not found." as critical'

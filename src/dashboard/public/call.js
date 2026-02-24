@@ -3,6 +3,7 @@
 const pttBtn = document.getElementById("pttBtn");
 const statusMsg = document.getElementById("statusMessage");
 const orb = document.getElementById("avatarOrb");
+const orbContainer = document.getElementById("callOrbContainer");
 const transcriptBox = document.getElementById("transcriptBox");
 
 let recognition = null;
@@ -112,6 +113,7 @@ function startRecording() {
   
   pttBtn.classList.add("recording");
   orb.classList.add("listening");
+  orbContainer?.classList.add("listening");
   statusMsg.textContent = "LISTENING... (LOCAL STT)";
   statusMsg.style.color = "#ff3366";
 }
@@ -121,6 +123,7 @@ function stopRecording() {
   isRecording = false;
   pttBtn.classList.remove("recording");
   orb.classList.remove("listening");
+  orbContainer?.classList.remove("listening");
   
   statusMsg.textContent = "PROCESSING...";
   statusMsg.style.color = "#f39c12";
@@ -182,10 +185,12 @@ async function playAudioBuffer(arrayBuffer) {
     
     currentSource.onended = () => {
       orb.classList.remove("speaking");
+      orbContainer?.classList.remove("speaking");
       resetState();
     };
 
     orb.classList.add("speaking");
+    orbContainer?.classList.add("speaking");
     statusMsg.textContent = "SPEAKING";
     statusMsg.style.color = "var(--primary)";
     
@@ -198,6 +203,8 @@ async function playAudioBuffer(arrayBuffer) {
 
 function resetState() {
   isProcessing = false;
+  orbContainer?.classList.remove("listening");
+  orbContainer?.classList.remove("speaking");
   statusMsg.textContent = "CONNECTED (ZERO-API)";
   statusMsg.style.color = "#00ffcc";
 }

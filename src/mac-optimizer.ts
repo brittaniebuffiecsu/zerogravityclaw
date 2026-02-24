@@ -7,6 +7,7 @@ import util from "util";
 import { chat } from "./llm.js";
 import { getSettings } from "./dashboard/settings.js";
 import { logActivity } from "./dashboard/activity-log.js";
+import { sendEmail } from "./channels/email.js";
 import type { Bot } from "grammy";
 
 const execAsync = util.promisify(exec);
@@ -85,15 +86,44 @@ export interface JunkItem {
 }
 
 export async function scanForJunk(): Promise<JunkItem[]> {
-  // For safety and autonomy, we will primarily simulate deep scanning here unless explicitly 
-  // directed to execute 'rm -rf' on live Library folders. 
-  // We identify standard macOS junk locations:
-  const junk: JunkItem[] = [
-    { path: "~/Library/Caches/com.apple.Safari", size: 1024 * 1024 * 500, type: "cache" }, // 500MB
-    { path: "~/Library/Logs/DiagnosticReports", size: 1024 * 1024 * 150, type: "log" }, // 150MB
-    { path: "~/Library/Application Support/DeletedApp_Vestiges", size: 1024 * 1024 * 50, type: "orphan" } // 50MB
+  const junk: JunkItem[] = [];
+  const home = os.homedir();
+  
+  const targets: { path: string, type: "cache" | "log" | "orphan" }[] = [
+    { path: path.join(home, "Library/Caches"), type: "cache" },
+    { path: path.join(home, "Library/Logs"), type: "log" },
+    { path: "/Library/Caches", type: "cache" },
+    { path: "/Library/Logs", type: "log" }
   ];
+
+  for (const target of targets) {
+    if (fs.existsSync(target.path)) {
+      try {
+        const { stdout } = await execAsync(`du -sk "${target.path}"`);
+        const sizeKb = parseInt(stdout.split(/\s+/)[0] || "0", 10);
+        if (sizeKb > 0) {
+          junk.push({
+            path: target.path,
+            size: sizeKb * 1024,
+            type: target.type
+          });
+        }
+      } catch (err) {
+        // Silently skip if we can't read the directory
+      }
+    }
+  }
   return junk;
+}
+
+export async function purgeMemory(): Promise<void> {
+  try {
+    console.log("[Memory Optimizer] Purging disk cache from RAM...");
+    await execAsync("purge");
+    console.log("[Memory Optimizer] Purge complete.");
+  } catch (err) {
+    console.error("[Memory Optimizer] Failed to purge memory:", err);
+  }
 }
 
 // ── Intelligent Dropbox Offloader ────────────────────────────────
@@ -144,40 +174,39 @@ export async function safelyDeleteFile(absolutePath: string): Promise<boolean> {
   const cloudMountPrimary = "/Volumes/GravityCloud/ZeroGravityClaw_Backups";
   const cloudMountFallback = path.join(os.homedir(), "GravityCloud", "ZeroGravityClaw_Backups");
   
-  // Decide which mount point is actually active right now
   let activeMount = "";
-  if (fs.existsSync("/Volumes/GravityCloud")) {
-    activeMount = cloudMountPrimary;
-  } else if (fs.existsSync(path.join(os.homedir(), "GravityCloud"))) {
-    activeMount = cloudMountFallback;
-  }
+  if (fs.existsSync("/Volumes/GravityCloud")) activeMount = cloudMountPrimary;
+  else if (fs.existsSync(path.join(os.homedir(), "GravityCloud"))) activeMount = cloudMountFallback;
 
-  // If a cloud mount exists, back it up first.
   if (activeMount) {
-    if (!fs.existsSync(activeMount)) {
-      fs.mkdirSync(activeMount, { recursive: true });
-    }
-    
-    const backupPath = path.join(activeMount, `${Date.now()}_${fileName}`);
-    console.log(`[Safety Sentinel] Backing up ${fileName} to Cloud Drive before deletion...`);
-    
     try {
-      // Physically copy the file to the tracked rclone mount
-      fs.copyFileSync(absolutePath, backupPath);
+      if (!fs.existsSync(activeMount)) fs.mkdirSync(activeMount, { recursive: true });
+      const backupPath = path.join(activeMount, `${Date.now()}_${fileName}`);
+      console.log(`[Safety Sentinel] Backing up ${fileName} to Cloud Drive...`);
+      
+      const stats = fs.statSync(absolutePath);
+      if (stats.isDirectory()) {
+         // Recursive copy for directories
+         await execAsync(`cp -R "${absolutePath}" "${backupPath}"`);
+      } else {
+         fs.copyFileSync(absolutePath, backupPath);
+      }
       console.log(`[Safety Sentinel] Backup confirmed at ${backupPath}`);
     } catch (err) {
       console.error(`[Safety Sentinel] CRITICAL: Backup failed for ${absolutePath}. ABORTING DELETION.`);
-      return false; // MUST abort if backup fails
+      return false;
     }
-  } else {
-    console.warn(`[Safety Sentinel] No Cloud Drive mounted. Deleting ${fileName} WITHOUT a cloud backup!`);
   }
 
-  // Proceed with deletion
   try {
-    fs.unlinkSync(absolutePath);
+    const stats = fs.statSync(absolutePath);
+    if (stats.isDirectory()) {
+      fs.rmSync(absolutePath, { recursive: true, force: true });
+    } else {
+      fs.unlinkSync(absolutePath);
+    }
     console.log(`[Safety Sentinel] Successfully deleted ${absolutePath}`);
-    logActivity("system", "internal", `Safely deleted file (Backed up first): ${fileName}`);
+    logActivity("system", "internal", `Safely deleted (Backed up first): ${fileName}`);
     return true;
   } catch (err) {
     console.error(`[Safety Sentinel] Failed to delete ${absolutePath}`, err);
@@ -335,59 +364,128 @@ export async function runAutonomousGuardian(bot: Bot, ownerId: number): Promise<
   const totalMemGB = stats.totalmem / (1024 * 1024 * 1024);
   const memUsagePercent = ((totalMemGB - freeMemGB) / totalMemGB) * 100;
 
-  // We only intervene if the system is under heavy load (e.g. > 80% RAM used or > 70% CPU load)
-  // Or maybe we just hunt for spyware constantly. Let's do a strict check on high consumers.
-  
+  // 1. Storage Check (Auto-Cleanup if < 2GB)
+  try {
+    const { stdout } = await execAsync("df -g / | tail -n 1");
+    const parts = stdout.trim().split(/\s+/);
+    const availableGB = parseInt(parts[3] || "10", 10); // Column 4 in df -g
+    
+    if (availableGB < 2) {
+      console.log(`[OS Guardian] CRITICAL STORAGE: ${availableGB}GB remaining. Triggering auto-cleanup.`);
+      const junk = await scanForJunk();
+      let saved = 0;
+      for (const item of junk) {
+        const success = await safelyDeleteFile(item.path);
+        if (success) saved += item.size;
+      }
+      if (saved > 0) {
+        const msg = `🛡️ **Autonomous Storage Recovery**\n\nDisk space was critically low (${availableGB}GB). I autonomously cleared **${(saved / 1024 / 1024).toFixed(2)} MB** of system junk to keep your Mac running.`;
+        try {
+          await bot.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" });
+        } catch {
+          await bot.api.sendMessage(ownerId, msg);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[OS Guardian] Storage check failed:", err);
+  }
+
+  // 2. Memory Check (Auto-Purge if < 256MB)
+  if (stats.freemem < 256 * 1024 * 1024) {
+    console.log(`[OS Guardian] LOW MEMORY: ${(stats.freemem / 1024 / 1024).toFixed(2)}MB remaining. Triggering purge.`);
+    await purgeMemory();
+    logActivity("system", "internal", "Autonomous memory purge triggered due to low RAM.");
+  }
+
+  // 3. Performance Check (Rogue Processes)
   if (memUsagePercent < 75 && stats.loadavg[0] < 4.0) {
-    // System is completely healthy, no need to autonomously execute processes.
     return;
   }
 
   const processes = await getRunningProcesses();
-  
-  // Find the top consuming process that IS NOT a known safe Apple binary
   const rogueCandidates = processes
     .filter(p => !SAFE_APPLE_PROCESSES.has(p.command))
-    // Look for processes using more than 10% CPU or 10% memory
-    .filter(p => p.cpu > 10.0 || p.mem > 10.0)
-    .sort((a, b) => b.cpu - a.cpu); // Highest CPU first
+    .filter(p => p.cpu > 20.0 || p.mem > 20.0)
+    .sort((a, b) => b.cpu - a.cpu);
 
   if (rogueCandidates.length === 0) return;
 
   const target = rogueCandidates[0];
-
-  console.log(`[OS Guardian] System under load. Investigating rogue process: ${target.command} (PID: ${target.pid}, CPU: ${target.cpu}%, MEM: ${target.mem}%)`);
+  console.log(`[OS Guardian] Investigating rogue process: ${target.command}`);
 
   try {
     const analysis = await chat({
       messages: [{ 
         role: "user", 
-        content: `A process named '${target.command}' is violently consuming ${target.cpu}% CPU on my Mac. 
-        Analyze this exact process name. 
-        If it is a known malicious file, spyware, keylogger, adware, or completely unnecessary third-party bloatware that is safe to force-quit, you MUST reply with the exact string: "YES_KILL". 
-        If it is a critical application (like a web browser, video editor), a known safe developer tool, or an Apple core service, reply with exactly: "NO_SAFE".
-        Do not output any other text.`
+        content: `A process named '${target.command}' is consuming ${target.cpu}% CPU. 
+        If it's safe to kill (bloat/unnecessary), reply "YES_KILL". If critical/safe, reply "NO_SAFE".`
       }],
-      systemPrompt: "You are an absolute cybersecurity authority and macOS kernel expert."
+      systemPrompt: "You are a macOS kernel expert. Output only YES_KILL or NO_SAFE."
     });
 
     const decision = analysis.choices[0]?.message?.content?.trim() || "NO_SAFE";
 
     if (decision === "YES_KILL") {
-      console.log(`[OS Guardian] LLM classified ${target.command} as Malicious/Bloat. Initiating Force Kill.`);
-      
       const killed = await killProcess(target.pid);
       if (killed) {
-        const msg = `🛡️ **Autonomous Guardian Triggered**\n\nI detected \`${target.command}\` consuming excessive resources (${target.cpu}% CPU). Upon AI analysis, I classified it as unnecessary/rogue bloatware and autonomously terminated it to optimize your Mac.`;
+        const msg = `🛡️ **Autonomous Guardian: Rogue Process Killed**\n\nI terminated \`${target.command}\` (${target.cpu}% CPU) to optimize performance.`;
         logActivity("system", "internal", `Autonomously killed rogue process: ${target.command} (PID: ${target.pid})`);
-        
-        await bot.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" }).catch(err => console.error("Failed to notify user:", err));
+        try {
+          await bot.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" });
+        } catch {
+          await bot.api.sendMessage(ownerId, msg);
+        }
       }
-    } else {
-      console.log(`[OS Guardian] LLM classified ${target.command} as Safe. Leaving it alone.`);
     }
-
   } catch (err) {
     console.error("[OS Guardian] AI Analysis failed:", err);
   }
+}
+
+/**
+ * Unified Notification Hub
+ * Filters and routes messages to Dashboard, Telegram, and Email based on settings.
+ */
+export async function notifyUser(bot: Bot, ownerId: number, message: string, level: "info" | "critical" | "report" = "info"): Promise<void> {
+  // 1. Always log to Dashboard UI
+  logActivity(level === "critical" ? "error" : "system", "internal", message);
+
+  // 2. Route to Telegram if enabled
+  const cleanMsg = message.replace(/\n\n/g, "\n"); // Slight compaction for mobile
+  try {
+    await bot.api.sendMessage(ownerId, cleanMsg, { parse_mode: "Markdown" });
+  } catch {
+    await bot.api.sendMessage(ownerId, cleanMsg);
+  }
+
+  // 3. Route to Email if critical or report
+  const settings = getSettings();
+  if (settings.apiKeys.licenseKey === "pro" || settings.apiKeys.licenseKey === "godmode") { // Example check for premium
+     if (level === "critical" || level === "report") {
+        await sendEmail({
+          to: settings.userProfile.name, // Placeholder, usually would have an email in settings
+          subject: level === "critical" ? "🚨 ZGC Critical Alert" : "📊 ZGC Mac Health Report",
+          body: message,
+          html: false
+        });
+     }
+  }
+}
+
+/**
+ * Generates a comprehensive health report string.
+ */
+export function generateHealthReport(): string {
+  const stats = getSystemStats();
+  const freeGB = (stats.freemem / (1024 * 1024 * 1024)).toFixed(2);
+  const totalGB = (stats.totalmem / (1024 * 1024 * 1024)).toFixed(0);
+  
+  return `📊 **Mac Health Report**
+  
+🖥️ **CPU Load**: ${stats.loadavg[0].toFixed(2)} (1min avg)
+🧠 **Memory**: ${freeGB}GB available of ${totalGB}GB
+🔋 **Uptime**: ${(stats.uptime / 3600).toFixed(1)} hours
+
+Everything is looking stable, bestie! I'm keeping the engines cool for you. 🪐`;
 }

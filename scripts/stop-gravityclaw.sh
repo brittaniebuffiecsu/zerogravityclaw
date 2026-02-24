@@ -4,6 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PID_FILE="${PROJECT_ROOT}/.gravityclaw.pid"
+LABEL="com.gravityclaw.autostart"
+PLIST_PATH="${HOME}/Library/LaunchAgents/${LABEL}.plist"
 
 is_running() {
   [[ -f "${PID_FILE}" ]] || return 1
@@ -37,3 +39,8 @@ fi
 
 rm -f "${PID_FILE}"
 echo "Stopped GravityClaw."
+
+if [[ "${GRAVITYCLAW_STOP_KEEP_AGENT:-0}" != "1" ]]; then
+  /bin/launchctl bootout "gui/$(id -u)" "${PLIST_PATH}" >/dev/null 2>&1 || true
+  echo "Auto-start agent unloaded. Run app:launchd:install to re-enable login startup."
+fi

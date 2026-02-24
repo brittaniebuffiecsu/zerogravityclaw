@@ -4,6 +4,7 @@ import { MemoryManager } from './MemoryManager.js';
 import { TaskManager } from './TaskManager.js';
 import { ModelRouter } from './ModelRouter.js';
 import { MonitoringSystem } from './MonitoringSystem.js';
+import { buildEliteRolePrompt, getEliteAgentTeam, suggestEliteMembersForMessage } from '../../elite-agent-team.js';
 
 export class AgentOrchestrator {
   private agents: Map<string, Agent> = new Map();
@@ -25,6 +26,12 @@ export class AgentOrchestrator {
     this.createAgent('Code Assistant', 'coding', 'You are a coding agent specialized in writing and debugging code.');
     this.createAgent('Creative Assistant', 'creative', 'You are a creative agent specialized in content creation.');
     this.createAgent('Agent Cline', 'cline', 'You are Agent Cline, a high-performance autonomous agent. You specialize in complex logic, direct system manipulation, and exhaustive research. Your tone is professional, efficient, and precise.');
+
+    const eliteMembers = getEliteAgentTeam();
+    for (const member of eliteMembers) {
+      if (this.agents.size >= this.maxAgents) break;
+      this.createAgent(member.name, member.id, buildEliteRolePrompt(member.name));
+    }
   }
 
   createAgent(name: string, agentType: string, systemPrompt?: string): Agent {
@@ -72,6 +79,11 @@ export class AgentOrchestrator {
   }
 
   private determineAgentType(message: string): string {
+    const predictedSpecialists = suggestEliteMembersForMessage(message, 1);
+    if (predictedSpecialists.length > 0) {
+      return predictedSpecialists[0].id;
+    }
+
     const lowerMessage = message.toLowerCase();
     if (lowerMessage.includes('cline')) return 'cline';
     if (lowerMessage.includes('code') || lowerMessage.includes('program') || lowerMessage.includes('debug')) return 'coding';

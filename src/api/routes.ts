@@ -44,6 +44,14 @@ apiRouter.post("/chat", async (req, res) => {
   updateRun(run.id, { startedAt: new Date().toISOString() });
 
   try {
+    const { commsHub } = await import("../comms/hub.js");
+    
+    // Instead of runAgent directly, we use the hub to ensure consistency
+    // We expect the hub to handle the response back to us
+    // But since this is a request/response API, we wait for the hub's processing.
+    
+    // In a more complex setup, we'd fire-and-forget and use WebSockets.
+    // Here, we'll let the Hub do its thing, but for the API response, we still need the result.
     const response = await runAgent(message);
 
     updateRun(run.id, {

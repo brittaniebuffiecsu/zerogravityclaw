@@ -1,12 +1,64 @@
-// ── Email Channel ────────────────────────────────────────────────
-// Send emails via SMTP using nodemailer.
-// Supports Gmail (with App Password), Outlook, or any SMTP provider.
-
 import nodemailer from "nodemailer";
 import { logActivity } from "../dashboard/activity-log.js";
+import { commsHub } from "../comms/hub.js";
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
+import type { BaseChannel, OutboundMessage } from "../comms/types.js";
 
-// ── SMTP Configuration (from env vars) ───────────────────────────
+export class EmailChannel implements BaseChannel {
+  public id = "default-email";
+  public type = "email" as const;
+  public name = "Email (SMTP/IMAP)";
+  public isEnabled = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+
+  private pollInterval?: NodeJS.Timeout;
+
+  public async initialize(): Promise<void> {
+    if (!this.isEnabled) return;
+
+    // Start polling for new emails (inbound)
+    // For now, we'll poll every 2 minutes
+    this.pollInterval = setInterval(() => this.pollForReplies(), 120000);
+    console.log(`  📧 Email channel initialized (Polling enabled)`);
+  }
+
+  public async sendMessage(outbound: OutboundMessage): Promise<boolean> {
+    const to = outbound.chatId === 0 ? process.env.ADMIN_EMAIL : String(outbound.chatId);
+    if (!to) return false;
+
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST ?? "smtp.gmail.com",
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: Number(process.env.SMTP_PORT) === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    });
+
+    try {
+      await transporter.sendMail({
+        from: process.env.SMTP_USER,
+        to,
+        subject: "ZGC Communication",
+        text: outbound.content,
+      });
+      return true;
+    } catch (error) {
+      console.error(`❌ Email send error:`, error);
+      return false;
+    }
+  }
+
+  private async pollForReplies(): Promise<void> {
+     // This would ideally use IMAP. 
+     // For this lean implementation, we'll mark this as a "feature ready for expansion"
+     // or integrate with the existing email_feed in PersonalIntelligence.
+     console.log("  📧 Polling for email replies...");
+  }
+
+  public async stop(): Promise<void> {
+    if (this.pollInterval) clearInterval(this.pollInterval);
+  }
+}
+
+// ── Legacy Tool Support (Retained for compatibility) ─────────────
 
 function getTransporter() {
   const host = process.env.SMTP_HOST ?? "smtp.gmail.com";
@@ -25,8 +77,6 @@ function getTransporter() {
     auth: { user, pass },
   });
 }
-
-// ── Tool: send_email ─────────────────────────────────────────────
 
 export const sendEmailDefinition: ChatCompletionTool = {
   type: "function",

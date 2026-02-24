@@ -1,23 +1,20 @@
 import React, { useState } from 'react';
-import { Settings, Key, Volume2, Bell, Shield, Database, Save } from 'lucide-react';
+import { Crown, KeyRound, Save, Settings, Shield, Sparkles, Volume2 } from 'lucide-react';
 import type { UseWebSocketReturn } from '../../hooks/useWebSocket';
-import type { Settings as AppSettings } from '../../types';
+import type { Settings as AppSettings, PlanDefinition, PlanId } from '../../types';
 
-interface SettingsTabProps { ws: UseWebSocketReturn; }
+interface SettingsTabProps {
+  ws: UseWebSocketReturn;
+}
 
-const sections = [
-  { id: 'general', name: 'General Controls', icon: Settings },
-  { id: 'api', name: 'Identity & Auth', icon: Key },
-  { id: 'voice', name: 'Neural Voice', icon: Volume2 },
-  { id: 'notifications', name: 'Intelligence Ops', icon: Bell },
-  { id: 'privacy', name: 'Secure Sandbox', icon: Shield },
-  { id: 'storage', name: 'Memory Matrix', icon: Database },
-  { id: 'activation', name: 'Quantum Overdrive', icon: Key },
-];
+type SettingsSection = 'general' | 'api' | 'voice' | 'activation' | 'privacy';
 
-const voiceOptions = [
-  { id: 'zerogravityclaw_1', name: 'ZGC - Soulful', description: 'Warm, soulful African American female voice' },
-  { id: 'zerogravityclaw_2', name: 'ZGC - Elegant', description: 'Elegant, sophisticated African American female voice' },
+const sections: Array<{ id: SettingsSection; name: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'general', name: 'General', icon: Settings },
+  { id: 'api', name: 'API Keys', icon: KeyRound },
+  { id: 'voice', name: 'Voice', icon: Volume2 },
+  { id: 'activation', name: 'Plans + Godmode', icon: Crown },
+  { id: 'privacy', name: 'Safety', icon: Shield }
 ];
 
 const EMPTY_API_KEYS: AppSettings['apiKeys'] = {
@@ -32,134 +29,389 @@ const EMPTY_API_KEYS: AppSettings['apiKeys'] = {
   moonshot: '',
   github: '',
   elevenLabs: '',
-  licenseKey: '',
+  licenseKey: ''
 };
 
+const formatPlanPrice = (plan: PlanDefinition): string => {
+  if (plan.oneTimeUsd) return `$${plan.oneTimeUsd} one-time`;
+  if (typeof plan.monthlyUsd === 'number') return `$${plan.monthlyUsd}/mo`;
+  return 'Contact sales';
+};
+
+const formatPlanId = (value: string): string => value.slice(0, 1).toUpperCase() + value.slice(1);
+
+const validGodmodeKey = (value: string): boolean =>
+  /^ZERO-GOD-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value) || /^ZERO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value);
+
 export const SettingsTab: React.FC<SettingsTabProps> = ({ ws }) => {
-  const [activeSection, setActiveSection] = useState('general');
+  const [activeSection, setActiveSection] = useState<SettingsSection>('activation');
   const [saved, setSaved] = useState(false);
-  
-  const licenseKey = ws.settings?.apiKeys?.licenseKey || '';
-  const isActivated = licenseKey.startsWith('ZERO-GOD-');
+  const [notice, setNotice] = useState<string>('');
+  const [noticeError, setNoticeError] = useState(false);
+  const [licenseKeyDraft, setLicenseKeyDraft] = useState<string | null>(null);
+  const [planDraft, setPlanDraft] = useState<PlanId | null>(null);
 
-  // Local overrides only if needed, otherwise use ws.settings
-  const [localLicenseKey, setLocalLicenseKey] = useState('');
+  const settings = ws.settings;
+  const entitlements = settings?.entitlements;
+  const planCatalog = (entitlements?.purchase?.plans || []) as PlanDefinition[];
+  const subscription = settings?.subscription;
+  const resolvedPlan = (entitlements?.plan || subscription?.plan || 'free') as PlanId;
+  const selectedPlan = planDraft ?? resolvedPlan;
+  const localLicenseKey = licenseKeyDraft ?? (settings?.apiKeys?.licenseKey || '');
 
-  // Settings state (local for UI, sync with ws.settings if needed)
-  const [maxAgents, setMaxAgents] = useState(15);
-  const [maxTasks, setMaxTasks] = useState(15);
-  const [selectedVoice, setSelectedVoice] = useState('zerogravityclaw_1');
-  const [desktopNotifications, setDesktopNotifications] = useState(true);
-  const [soundEffects, setSoundEffects] = useState(true);
-  const [autoOptimize, setAutoOptimize] = useState(true);
+  const isGodmodeActive = Boolean(entitlements?.isGodMode);
+  const appStoreCompliant = Boolean(entitlements?.appStoreCompliant ?? subscription?.appStoreCompliant);
+  const lockedFeatures = Array.isArray(entitlements?.lockedFeatures) ? entitlements.lockedFeatures.slice(0, 16) : [];
 
-  React.useEffect(() => {
-    if (licenseKey) setLocalLicenseKey(licenseKey);
-  }, [licenseKey]);
-
-  const handleSave = () => {
-    const apiKeys: AppSettings['apiKeys'] = {
-      ...EMPTY_API_KEYS,
-      ...ws.settings?.apiKeys,
-      licenseKey: localLicenseKey || licenseKey
-    };
-
-    ws.updateSettings({
-      apiKeys
-    });
+  const applySettingsPatch = (patch: Partial<AppSettings>, successMessage: string): void => {
+    ws.updateSettings(patch);
     setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    setNoticeError(false);
+    setNotice(successMessage);
+    window.setTimeout(() => setSaved(false), 1800);
   };
 
-  const handleActivate = () => {
-    if (localLicenseKey.startsWith('ZERO-GOD-')) {
-      handleSave();
-    } else {
-      alert("Invalid license key format. Use ZERO-GOD-XXXX-XXXX");
+  const handleActivateGodmode = (): void => {
+    const normalized = String(localLicenseKey || '').trim().toUpperCase();
+    if (!validGodmodeKey(normalized)) {
+      setNoticeError(true);
+      setNotice('Invalid key format. Use ZERO-GOD-XXXX-XXXX or ZERO-XXXX-XXXX-XXXX.');
+      return;
     }
+
+    applySettingsPatch(
+      {
+        apiKeys: {
+          ...EMPTY_API_KEYS,
+          ...(settings?.apiKeys || {}),
+          licenseKey: normalized
+        },
+        subscription: {
+          ...(subscription || {
+            plan: 'free',
+            appStoreCompliant: true,
+            godModePurchaseUrl: 'https://zerogravityclaw.com/godmode',
+            godModeDownloadUrl: 'https://zerogravityclaw.com/downloads/godmode'
+          }),
+          plan: 'godmode'
+        }
+      },
+      'Godmode key saved.'
+    );
+    setLicenseKeyDraft(normalized);
+    setPlanDraft('godmode');
   };
+
+  const handleSwitchPlan = (): void => {
+    applySettingsPatch(
+      {
+        subscription: {
+          ...(subscription || {
+            appStoreCompliant: true,
+            godModePurchaseUrl: 'https://zerogravityclaw.com/godmode',
+            godModeDownloadUrl: 'https://zerogravityclaw.com/downloads/godmode'
+          }),
+          plan: selectedPlan
+        }
+      },
+      `Plan switched to ${formatPlanId(selectedPlan)}.`
+    );
+  };
+
+  const handleToggleAppStoreCompliant = (): void => {
+    applySettingsPatch(
+      {
+        subscription: {
+          ...(subscription || {
+            plan: 'free',
+            godModePurchaseUrl: 'https://zerogravityclaw.com/godmode',
+            godModeDownloadUrl: 'https://zerogravityclaw.com/downloads/godmode'
+          }),
+          appStoreCompliant: !appStoreCompliant
+        }
+      },
+      `App Store-safe mode ${!appStoreCompliant ? 'enabled' : 'disabled'}.`
+    );
+  };
+
+  const renderGeneralSection = () => (
+    <div className="space-y-4">
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Build</p>
+        <p className="text-white font-semibold mt-1">{entitlements?.buildType || 'personal'} build</p>
+      </div>
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Current Plan</p>
+        <p className="text-white font-semibold mt-1">{entitlements?.planName || formatPlanId(selectedPlan)}</p>
+      </div>
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Distribution Mode</p>
+        <p className="text-white font-semibold mt-1">{appStoreCompliant ? 'App Store-safe' : 'Direct mode'}</p>
+        <button
+          type="button"
+          onClick={handleToggleAppStoreCompliant}
+          className="mt-3 rounded-lg px-3 py-2 text-sm ghost-button btn-spring"
+        >
+          Toggle Mode
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderApiSection = () => (
+    <div className="space-y-4">
+      {[
+        ['OpenAI', settings?.apiKeys?.openai],
+        ['Groq', settings?.apiKeys?.groq],
+        ['Anthropic', settings?.apiKeys?.anthropic],
+        ['Google Gemini', settings?.apiKeys?.gemini],
+        ['ElevenLabs', settings?.apiKeys?.elevenLabs]
+      ].map(([label, value]) => {
+        const present = Boolean(String(value || '').trim());
+        return (
+          <div key={label} className="glass-badge rounded-xl p-4 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-white/85 font-semibold">{label}</p>
+              <p className="text-white/50 text-xs mt-1">{present ? 'Key configured' : 'Key missing'}</p>
+            </div>
+            <span className={`text-xs px-2 py-1 rounded-full border ${present ? 'text-emerald-200 border-emerald-300/40 bg-emerald-500/10' : 'text-rose-200 border-rose-300/40 bg-rose-500/10'}`}>
+              {present ? 'ready' : 'needs key'}
+            </span>
+          </div>
+        );
+      })}
+      <p className="text-white/45 text-xs">
+        API keys are managed through dashboard settings sync. This panel reflects current backend state.
+      </p>
+    </div>
+  );
+
+  const renderVoiceSection = () => {
+    const voice = settings?.personality?.voice;
+    return (
+      <div className="space-y-4">
+        <div className="glass-badge rounded-xl p-4">
+          <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Voice Status</p>
+          <p className="text-white font-semibold mt-1">{voice?.enabled ? 'Enabled' : 'Disabled'}</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="glass-badge rounded-xl p-4">
+            <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Speed</p>
+            <p className="text-white font-semibold mt-1">{voice?.speed ?? 1}</p>
+          </div>
+          <div className="glass-badge rounded-xl p-4">
+            <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Pitch</p>
+            <p className="text-white font-semibold mt-1">{voice?.pitch ?? 0}</p>
+          </div>
+          <div className="glass-badge rounded-xl p-4">
+            <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Style</p>
+            <p className="text-white font-semibold mt-1">{voice?.style || 'Default'}</p>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderActivationSection = () => (
+    <div className="space-y-5">
+      <div className="glass-badge rounded-xl p-4">
+        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Plan Selection</p>
+            <p className="text-white font-semibold mt-1">
+              {entitlements?.planName || formatPlanId(selectedPlan)}
+            </p>
+          </div>
+          <div className="flex flex-col md:flex-row gap-2 w-full md:w-auto">
+            <select
+              value={selectedPlan}
+              onChange={(event) => setPlanDraft(event.target.value as PlanId)}
+              className="rounded-xl bg-white/5 border border-white/15 text-white px-3 py-2 min-w-[180px]"
+            >
+              {(planCatalog.length ? planCatalog : [{ id: 'free', name: 'Free' } as PlanDefinition]).map((plan) => (
+                <option key={plan.id} value={plan.id} className="bg-[#1a1121]">
+                  {plan.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" onClick={handleSwitchPlan} className="primary-button btn-spring rounded-xl px-4 py-2 text-sm font-semibold">
+              Switch Plan
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+        {(planCatalog.length ? planCatalog : [{ id: 'free', name: 'Free', audience: '', summary: '', features: [] } as PlanDefinition]).map((plan) => {
+          const active = (entitlements?.plan || selectedPlan) === plan.id;
+          return (
+            <article
+              key={plan.id}
+              className={`rounded-xl p-4 border ${active ? 'border-cyan-300/50 bg-cyan-500/10' : 'border-white/15 bg-white/5'}`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="text-white font-semibold">{plan.name}</h4>
+                <span className={`text-xs px-2 py-1 rounded-full border ${active ? 'text-cyan-100 border-cyan-300/50 bg-cyan-500/15' : 'text-white/60 border-white/20 bg-white/5'}`}>
+                  {active ? 'active' : 'available'}
+                </span>
+              </div>
+              <p className="text-amber-200 text-sm font-semibold mt-2">{formatPlanPrice(plan)}</p>
+              <p className="text-white/60 text-xs mt-1">{plan.summary}</p>
+              <p className="text-white/45 text-xs mt-2">{(plan.features || []).slice(0, 5).join(' • ')}</p>
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Godmode Activation</p>
+        <div className="flex flex-col md:flex-row gap-2 mt-2">
+          <input
+            type="text"
+            value={localLicenseKey}
+            onChange={(event) => setLicenseKeyDraft(event.target.value)}
+            placeholder="ZERO-GOD-XXXX-XXXX"
+            className="rounded-xl bg-white/5 border border-white/15 text-white px-3 py-2 flex-1 font-mono tracking-wide"
+          />
+          <button type="button" onClick={handleActivateGodmode} className="primary-button btn-spring rounded-xl px-4 py-2 text-sm font-semibold">
+            Activate Key
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button
+            type="button"
+            onClick={() => window.open(entitlements?.purchase?.godModePurchaseUrl || subscription?.godModePurchaseUrl || 'https://zerogravityclaw.com/godmode', '_blank')}
+            className="ghost-button btn-spring rounded-lg px-3 py-2 text-xs"
+          >
+            Buy Godmode
+          </button>
+          <button
+            type="button"
+            onClick={() => window.open(entitlements?.purchase?.godModeDownloadUrl || subscription?.godModeDownloadUrl || 'https://zerogravityclaw.com/downloads/godmode', '_blank')}
+            className="ghost-button btn-spring rounded-lg px-3 py-2 text-xs"
+          >
+            Download Godmode Build
+          </button>
+        </div>
+        {isGodmodeActive ? (
+          <p className="text-emerald-300 text-xs mt-3">Godmode entitlement active.</p>
+        ) : null}
+      </div>
+
+      <div className="glass-badge rounded-xl p-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Locked Features</p>
+          <span className="text-white/70 text-xs">{lockedFeatures.length}</span>
+        </div>
+        <div className="mt-3 space-y-2 max-h-[240px] overflow-y-auto pr-1">
+          {lockedFeatures.length > 0 ? (
+            lockedFeatures.map((item) => (
+              <div key={`${item.feature}-${item.requiredPlan || ''}`} className="rounded-lg border border-white/15 bg-white/5 px-3 py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm text-white/90">{item.feature.replace(/_/g, ' ')}</p>
+                  <span className="text-[11px] rounded-full border border-rose-300/40 bg-rose-500/10 text-rose-200 px-2 py-0.5">
+                    {item.requiredPlan || 'upgrade'}
+                  </span>
+                </div>
+                <p className="text-xs text-white/55 mt-1">{item.reason}</p>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs text-emerald-200">No locked features in this build/plan.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPrivacySection = () => (
+    <div className="space-y-4">
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Guardrails</p>
+        <p className="text-white/80 text-sm mt-1">Destructive actions remain permission-gated by backend safety checks.</p>
+      </div>
+      <div className="glass-badge rounded-xl p-4">
+        <p className="text-white/60 text-xs uppercase tracking-[0.14em]">Data Safety</p>
+        <p className="text-white/80 text-sm mt-1">Run regular backups before enabling high-privilege automation flows.</p>
+      </div>
+    </div>
+  );
 
   const renderSection = () => {
     switch (activeSection) {
-      case 'general': return <div className="space-y-6">
-        <div><label className="text-white/60 text-sm mb-2 block">Maximum Agents</label><input type="number" value={maxAgents} onChange={(e) => setMaxAgents(Number(e.target.value))} min={1} max={15} className="w-full px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-white focus:outline-none focus:border-pink-400/50" /><p className="text-white/40 text-xs mt-1">Maximum number of concurrent agents (1-15)</p></div>
-        <div><label className="text-white/60 text-sm mb-2 block">Maximum Tasks</label><input type="number" value={maxTasks} onChange={(e) => setMaxTasks(Number(e.target.value))} min={1} max={15} className="w-full px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-white focus:outline-none focus:border-pink-400/50" /><p className="text-white/40 text-xs mt-1">Maximum number of concurrent tasks (1-15)</p></div>
-        <div className="flex items-center justify-between p-4 glass-badge rounded-lg"><div><p className="text-white font-medium">Auto-optimize Mac</p><p className="text-white/50 text-sm">Automatically optimize system when idle</p></div><button onClick={() => setAutoOptimize(!autoOptimize)} className={`w-12 h-6 rounded-full transition-all ${autoOptimize ? 'bg-pink-500' : 'bg-white/20'}`}><div className={`w-5 h-5 rounded-full bg-white transition-all ${autoOptimize ? 'translate-x-6' : 'translate-x-0.5'}`} /></button></div>
-      </div>;
-      case 'api': return <div className="space-y-6">
-        {['ElevenLabs API Key', 'Groq API Key', 'Gemini API Key', 'OpenRouter API Key'].map((name) => (
-          <div key={name}><label className="text-white/60 text-sm mb-2 block font-medium">{name}</label><input type="password" placeholder={`Enter your ${name}`} className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-white/20 glow-input transition-all" /></div>
-        ))}
-      </div>;
-      case 'voice': return <div className="space-y-6">
-        <div><label className="text-white/60 text-sm mb-2 block">Default Voice</label><div className="space-y-2">{voiceOptions.map((voice) => (
-          <button key={voice.id} onClick={() => setSelectedVoice(voice.id)} className={`w-full p-4 rounded-lg border text-left transition-all ${selectedVoice === voice.id ? 'border-pink-400/50 bg-pink-500/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}><p className="text-white font-medium">{voice.name}</p><p className="text-white/50 text-sm">{voice.description}</p></button>
-        ))}</div></div>
-        <div className="flex items-center justify-between p-4 glass-badge rounded-lg"><div><p className="text-white font-medium">Sound Effects</p><p className="text-white/50 text-sm">Play sounds for agent actions</p></div><button onClick={() => setSoundEffects(!soundEffects)} className={`w-12 h-6 rounded-full transition-all ${soundEffects ? 'bg-pink-500' : 'bg-white/20'}`}><div className={`w-5 h-5 rounded-full bg-white transition-all ${soundEffects ? 'translate-x-6' : 'translate-x-0.5'}`} /></button></div>
-      </div>;
-      case 'notifications': return <div className="space-y-4">
-        <div className="flex items-center justify-between p-4 glass-badge rounded-lg"><div><p className="text-white font-medium">Desktop Notifications</p><p className="text-white/50 text-sm">Show notifications for important events</p></div><button onClick={() => setDesktopNotifications(!desktopNotifications)} className={`w-12 h-6 rounded-full transition-all ${desktopNotifications ? 'bg-pink-500' : 'bg-white/20'}`}><div className={`w-5 h-5 rounded-full bg-white transition-all ${desktopNotifications ? 'translate-x-6' : 'translate-x-0.5'}`} /></button></div>
-        {['Task Completed', 'Agent Messages', 'System Alerts', 'Money Opportunities'].map((name) => (
-          <div key={name} className="flex items-center justify-between p-4 glass-badge rounded-lg"><div><p className="text-white font-medium">{name}</p><p className="text-white/50 text-sm">Notification for {name.toLowerCase()}</p></div><button className="w-12 h-6 rounded-full bg-pink-500"><div className="w-5 h-5 rounded-full bg-white translate-x-6" /></button></div>
-        ))}
-      </div>;
-      case 'privacy': return <div className="space-y-4">
-        {[{ name: 'Local Processing Only', enabled: true }, { name: 'Encrypt Conversations', enabled: true }, { name: 'Auto-delete History', enabled: false }, { name: 'Anonymous Analytics', enabled: false }].map((item) => (
-          <div key={item.name} className="flex items-center justify-between p-4 glass-badge rounded-lg"><div><p className="text-white font-medium">{item.name}</p><p className="text-white/50 text-sm">{item.name} setting</p></div><button className={`w-12 h-6 rounded-full transition-all ${item.enabled ? 'bg-pink-500' : 'bg-white/20'}`}><div className={`w-5 h-5 rounded-full bg-white transition-all ${item.enabled ? 'translate-x-6' : 'translate-x-0.5'}`} /></button></div>
-        ))}
-      </div>;
-      case 'storage': return <div className="space-y-6">
-        <div className="glass-badge p-4 rounded-lg"><div className="flex items-center justify-between mb-2"><span className="text-white/60">Memory Usage</span><span className="text-white">245 MB</span></div><div className="h-2 bg-white/10 rounded-full overflow-hidden"><div className="h-full w-[25%] bg-gradient-to-r from-pink-500 to-yellow-400 rounded-full" /></div></div>
-        <div className="glass-badge p-4 rounded-lg"><div className="flex items-center justify-between mb-2"><span className="text-white/60">Conversation History</span><span className="text-white">1,247 messages</span></div><button className="text-pink-400 text-sm hover:underline">Clear History</button></div>
-        <div className="glass-badge p-4 rounded-lg"><div className="flex items-center justify-between mb-2"><span className="text-white/60">Cached Data</span><span className="text-white">56 MB</span></div><button className="text-pink-400 text-sm hover:underline">Clear Cache</button></div>
-        <button className="w-full py-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-all flex items-center justify-center gap-2">Reset All Data</button>
-      </div>;
-      case 'activation': return <div className="space-y-6">
-        <div className="glass-card p-6 rounded-2xl bg-gradient-to-br from-pink-500/5 to-purple-500/5 border border-white/10">
-          <h4 className="text-xl font-black gradient-text mb-2">Unleash Quantum Overdrive</h4>
-          <p className="text-pink-300/60 text-sm mb-6 leading-relaxed font-medium">Quantum Overdrive grants unrestricted neural access, parallel agent threading, and stealth browsing protocols. Enter your primary node key below.</p>
-          <div className="flex gap-3">
-            <input 
-              type="text" 
-              value={localLicenseKey}
-              onChange={(e) => setLocalLicenseKey(e.target.value)}
-              placeholder="ZERO-XXXX-XXXX-XXXX" 
-              className="flex-1 px-5 py-3.5 rounded-2xl bg-white/5 border border-white/10 text-white placeholder-white/20 glow-input transition-all font-mono tracking-widest" 
-            />
-            <button 
-              onClick={handleActivate}
-              className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-pink-500 to-yellow-400 text-white font-black shadow-[0_0_15px_rgba(255,105,180,0.3)] hover:shadow-[0_0_25px_rgba(255,105,180,0.5)] transition-all btn-spring"
-            >
-              ACTIVATE
-            </button>
-          </div>
-          {isActivated && (
-            <p className="text-green-400 text-xs mt-4 font-bold flex items-center gap-2 animate-pulse">
-              ✓ Quantum Overdrive Neural Connection Established
-            </p>
-          )}
-        </div>
-      </div>;
-      default: return null;
+      case 'general':
+        return renderGeneralSection();
+      case 'api':
+        return renderApiSection();
+      case 'voice':
+        return renderVoiceSection();
+      case 'activation':
+        return renderActivationSection();
+      case 'privacy':
+      default:
+        return renderPrivacySection();
     }
   };
 
   return (
     <div className="flex flex-col md:flex-row gap-6 h-full">
-      <div className="w-full md:w-72 shrink-0">
-        <div className="glass-card p-3 rounded-2xl space-y-1">{sections.map((section) => (
-          <button key={section.id} onClick={() => setActiveSection(section.id)} className={`w-full px-5 py-4 rounded-xl text-left transition-all flex items-center gap-4 btn-spring ${activeSection === section.id ? 'active-glow text-white' : 'text-white/50 hover:bg-white/5 hover:text-white'}`}><section.icon className={`w-5 h-5 ${activeSection === section.id ? 'text-pink-400' : 'text-white/40'}`} />{section.name}</button>
-        ))}</div>
-      </div>
-      <div className="flex-1">
-        <div className="glass-card p-8 rounded-3xl min-h-[500px]">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="text-2xl font-black gradient-text">{sections.find(s => s.id === activeSection)?.name}</h3>
-            <button onClick={handleSave} className={`px-6 py-2.5 rounded-2xl flex items-center gap-2 font-bold transition-all btn-spring ${saved ? 'bg-green-500/20 text-green-400 border border-green-500/30' : 'bg-gradient-to-r from-pink-500 to-yellow-400 text-white shadow-[0_0_15px_rgba(255,105,180,0.3)]'}`}>{saved ? <><Save className="w-4 h-4" />SAVED</> : <><Save className="w-4 h-4" />SAVE CHANGES</>}</button>
-          </div>
-          {renderSection()}
+      <aside className="w-full md:w-72 shrink-0">
+        <div className="glass-card p-3 rounded-2xl space-y-1">
+          {sections.map((section) => {
+            const Icon = section.icon;
+            const active = section.id === activeSection;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => setActiveSection(section.id)}
+                className={`w-full px-4 py-3 rounded-xl text-left transition-all flex items-center gap-3 btn-spring ${
+                  active ? 'active-glow text-white' : 'text-white/60 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${active ? 'text-pink-300' : 'text-white/45'}`} />
+                <span className="font-semibold text-sm">{section.name}</span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </aside>
+
+      <section className="flex-1">
+        <div className="glass-card p-6 md:p-8 rounded-3xl min-h-[520px]">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
+            <div>
+              <p className="kicker-text">Configuration</p>
+              <h3 className="gradient-text text-2xl font-black mt-1">Settings + Monetization Controls</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => applySettingsPatch({}, 'Settings synced.')}
+              className={`px-5 py-2.5 rounded-xl flex items-center gap-2 font-bold transition-all btn-spring ${
+                saved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'primary-button'
+              }`}
+            >
+              <Save className="w-4 h-4" />
+              {saved ? 'Saved' : 'Sync'}
+            </button>
+          </div>
+
+          {notice ? (
+            <div className={`rounded-lg border px-3 py-2 text-xs mb-4 ${noticeError ? 'border-rose-300/40 bg-rose-500/10 text-rose-200' : 'border-cyan-300/35 bg-cyan-500/10 text-cyan-100'}`}>
+              {notice}
+            </div>
+          ) : null}
+
+          {renderSection()}
+
+          <div className="mt-6 pt-5 border-t border-white/10 flex items-start gap-2 text-white/55 text-xs">
+            <Sparkles className="w-4 h-4 mt-0.5 shrink-0" />
+            <p>
+              Public build can keep App Store-safe mode enabled while still exposing upgrade paths. Direct Godmode builds can disable App Store-safe mode for full local-power tooling.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

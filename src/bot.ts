@@ -10,19 +10,72 @@ import { runAgent } from "./agent.js";
 import { transcribeVoice, synthesizeSpeech } from "./speech.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { logConversation } from "./memory.js";
+import { reportRuntimeStatus } from "./dashboard/server.js";
 import { parseMediaMarkers, isUrl, validateSource } from "./media-parser.js";
 import { security } from "./security.js";
 import { createReadStream } from "fs";
+import { getPrimaryAgentDisplayName } from "./identity.js";
+import { setAgentControls } from "./dashboard/control-center.js";
+import { execSync } from "child_process";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export const bot = new Bot(config.telegramBotToken);
+const PRIMARY_AGENT_NAME = getPrimaryAgentDisplayName();
+
+// ── Public Diagnostic Commands (Safety Bypass) ───────────────────
+bot.command("ping", async (ctx) => {
+  await ctx.reply("🏓 Pong! I'm alive and kicking.");
+});
+
+/**
+ * Sends a notification to the primary administrator (the first ID in ALLOWED_USER_IDS).
+ * Robustly handles cases where the bot might not be initialized yet.
+ */
+export async function sendAdminNotification(message: string): Promise<boolean> {
+  const adminId = config.allowedUserIds[0];
+  if (!adminId) return false;
+  
+  try {
+    await bot.api.sendMessage(adminId, message, { parse_mode: "Markdown" }).catch(async () => {
+      // Fallback if Markdown fails
+      await bot.api.sendMessage(adminId, message);
+    });
+    return true;
+  } catch (err) {
+    console.error(`  ⚠️ Failed to send admin notification: ${err}`);
+    return false;
+  }
+}
+
+bot.command("me", async (ctx) => {
+  await ctx.reply(`👤 **Your Info**\n\nID: \`${ctx.from?.id}\`\nUsername: @${ctx.from?.username || "none"}\nName: ${ctx.from?.first_name} ${ctx.from?.last_name || ""}`, {
+    parse_mode: "Markdown",
+  });
+});
 
 // ── Security Middleware: User ID Whitelist ────────────────────────
 bot.use(async (ctx, next) => {
   const userId = ctx.from?.id;
+  const username = ctx.from?.username || "";
 
-  // Silently ignore messages from unknown users
-  if (!userId || !config.allowedUserIds.includes(userId)) {
-    return; // 🔒 No response, no error — invisible
+  const isAllowedId = userId && config.allowedUserIds.includes(userId);
+  const isAllowedName = username && config.allowedUsernames.includes(username.replace(/^@/, ""));
+
+  if (!isAllowedId && !isAllowedName) {
+    const displayName = username || ctx.from?.first_name || "unknown";
+    console.warn(`🔒 Unauthorized access attempt by ${displayName} (ID: ${userId})`);
+    
+    // Log to dashboard so the owner can see the ID attempting to connect
+    logActivity("error", "internal", `Unauthorized access attempt by ${displayName}`, { 
+      userId, 
+      username: displayName,
+      suggestion: `If this is you, add ID '${userId}' or '@${displayName}' to your whitelist in .env` 
+    });
+    
+    return; // 🔒 Stop processing
   }
 
   await next();
@@ -33,7 +86,7 @@ bot.use(async (ctx, next) => {
 bot.command("start", async (ctx) => {
   logActivity("system", "internal", "Bot /start command received");
   await ctx.reply(
-    "🪐 **ZeroZeroGravityClaw** is online.\n\n" +
+    `🪐 **${PRIMARY_AGENT_NAME}** is online.\n\n` +
     "I'm your personal AI agent. I can:\n" +
     "• 💬 Chat (text + voice)\n" +
     "• 🌐 Browse the web\n" +
@@ -42,20 +95,26 @@ bot.command("start", async (ctx) => {
     "• ⏰ Run scheduled tasks\n" +
     "• 🧠 Remember things across sessions\n\n" +
     "**Commands:**\n" +
+    "/ping — Check if I'm alive\n" +
+    "/me — Show your Telegram ID\n" +
     "/status — Check system status\n" +
-    "/model — Show current model\n" +
+    "/pause — Pause ZGC autonomy\n" +
+    "/resume — Resume ZGC autonomy\n" +
+    "/killswitch — Emergency hard stop\n" +
     "/memory — Show what I remember\n" +
     "/tools — List available tools",
     { parse_mode: "Markdown" },
   );
 });
 
+// commands moved above whitelist
+
 bot.command("status", async (ctx) => {
   const uptime = process.uptime();
   const hours = Math.floor(uptime / 3600);
   const mins = Math.floor((uptime % 3600) / 60);
   await ctx.reply(
-    `🪐 **ZeroZeroGravityClaw Status**\n\n` +
+    `🪐 **${PRIMARY_AGENT_NAME} Status**\n\n` +
     `• Model: \`${config.model}\`\n` +
     `• Uptime: ${hours}h ${mins}m\n` +
     `• Tools: 8 active\n` +
@@ -98,106 +157,48 @@ bot.command("tools", async (ctx) => {
   );
 });
 
-// ── Text Message Handler ─────────────────────────────────────────
-bot.on("message:text", async (ctx) => {
-  const userMessage = ctx.message.text;
-  const username = ctx.from.username ?? ctx.from.first_name;
+bot.command("pause", async (ctx) => {
+  setAgentControls({ isPaused: true });
+  logActivity("system", "internal", "🚨 ZGC paused via Telegram.");
+  await ctx.reply("⏸️ **ZGC Paused.** All autonomous loops and agent processing stopped.");
+});
 
-  console.log(`\n💬 [${username}]: ${userMessage}`);
-  logActivity("message", "inbound", userMessage, { username, type: "text" });
+bot.command("resume", async (ctx) => {
+  setAgentControls({ isPaused: false });
+  logActivity("system", "internal", "▶️ ZGC resumed via Telegram.");
+  await ctx.reply("▶️ **ZGC Resumed.** Autonomy active.");
+});
 
-  // ── Rate Limiting ──
-  const rateCheck = security.checkRateLimit(String(ctx.from.id));
-  if (!rateCheck.allowed) {
-    await ctx.reply("⏳ Slow down! Rate limit reached (30/min). Try again in a moment.");
-    return;
-  }
+bot.command("pause_subagents", async (ctx) => {
+  setAgentControls({ subagentsPaused: true });
+  logActivity("system", "internal", "👥 Subagents paused via Telegram.");
+  await ctx.reply("⏸️ **Subagents Paused.** Elite team autonomy restricted to solo flow.");
+});
 
-  // Prompt injection detection is NOT applied to the user's own messages.
-  // It only runs on web-scraped content and external code (see tools).
+bot.command("resume_subagents", async (ctx) => {
+  setAgentControls({ subagentsPaused: false });
+  logActivity("system", "internal", "👥 Subagents resumed via Telegram.");
+  await ctx.reply("▶️ **Subagents Resumed.** Multi-agent orchestration active.");
+});
 
-  await ctx.replyWithChatAction("typing");
-
+bot.command("killswitch", async (ctx) => {
+  logActivity("system", "internal", "🚨 Emergency Killswitch activated via Telegram.");
+  await ctx.reply("🚨 **KILLSWITCH ACTIVATED.** Uninstalling LaunchAgent and shutting down...");
+  
   try {
-    const response = await runAgent(userMessage);
-    logActivity("message", "outbound", response, { type: "text" });
-    logConversation(userMessage, response);
+    const scriptsDir = join(__dirname, "../scripts");
+    execSync(`${scriptsDir}/install-launch-agent.sh --uninstall`, { stdio: "inherit" });
     
-    // 1. Send text response
-    await sendTextResponse(ctx, response);
-    
-    // 2. Optional Voice Response (if enabled in settings)
-    const settings = getSettings();
-    if (settings.personality?.voice?.enabled) {
-      await ctx.replyWithChatAction("record_voice");
-      try {
-        const spokenText = response.replace(/\[[A-Z]+:[^\]]+\]/g, "").replace(/\*\*/g, "").replace(/\*/g, "");
-        const voiceBuffer = await synthesizeSpeech(spokenText);
-        await ctx.replyWithVoice(new InputFile(voiceBuffer, "response.mp3"));
-      } catch (err) {
-        console.warn("  ⚠️ Voice response failed:", err);
-      }
-    }
-    
-    console.log(`  📤 Response sent (${response.length} chars)`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`  ❌ Error: ${message}`);
-    logActivity("error", "internal", message);
-    await ctx.reply("Sorry, I encountered an error processing your message. Please try again.");
+    setTimeout(() => {
+      process.exit(0);
+    }, 1000);
+  } catch (err: any) {
+    await ctx.reply(`❌ Killswitch uninstallation failed: ${err.message}`);
   }
 });
 
-// ── Voice Message Handler ────────────────────────────────────────
-bot.on("message:voice", async (ctx) => {
-  const username = ctx.from.username ?? ctx.from.first_name;
-
-  console.log(`\n🎤 [${username}]: (voice message, ${ctx.message.voice.duration}s)`);
-  logActivity("voice", "inbound", `Voice message (${ctx.message.voice.duration}s)`, { username, duration: ctx.message.voice.duration });
-
-  await ctx.replyWithChatAction("typing");
-
-  try {
-    // Step 1: Download the voice file from Telegram
-    const file = await ctx.getFile();
-    const fileUrl = `https://api.telegram.org/file/bot${config.telegramBotToken}/${file.file_path}`;
-    const response = await fetch(fileUrl);
-    const audioBuffer = Buffer.from(await response.arrayBuffer());
-
-    console.log(`  📥 Downloaded voice (${(audioBuffer.length / 1024).toFixed(1)} KB)`);
-
-    // Step 2: Transcribe with Groq Whisper
-    const transcript = await transcribeVoice(audioBuffer);
-    console.log(`  📝 Transcript: "${transcript}"`);
-    logActivity("message", "inbound", `[Transcribed] ${transcript}`, { type: "voice-transcript" });
-
-    if (!transcript) {
-      await ctx.reply("I couldn't understand the voice message. Could you try again?");
-      return;
-    }
-
-    // Step 3: Run the agent with the transcribed text
-    await ctx.replyWithChatAction("typing");
-    const agentResponse = await runAgent(transcript);
-    logActivity("message", "outbound", agentResponse, { type: "text+voice" });
-    logConversation(`[Voice] ${transcript}`, agentResponse);
-
-    // Step 4: Send text response
-    await sendTextResponse(ctx, agentResponse);
-
-    // Step 5: Synthesize and send voice response
-    await ctx.replyWithChatAction("record_voice");
-    const voiceBuffer = await synthesizeSpeech(agentResponse);
-    await ctx.replyWithVoice(new InputFile(voiceBuffer, "response.ogg"));
-
-    console.log(`  📤 Voice + text response sent`);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`  ❌ Voice error: ${message}`);
-    logActivity("error", "internal", `Voice error: ${message}`);
-    await ctx.reply("Sorry, I had trouble processing your voice message. Please try again.");
-  }
-});
+// Text and Voice handlers moved to TelegramChannel (src/channels/telegram.ts)
+// for unified multi-channel routing.
 
 // ── Helpers ──────────────────────────────────────────────────────
 

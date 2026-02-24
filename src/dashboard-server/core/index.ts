@@ -8,3 +8,4 @@ export { MemoryManager } from './MemoryManager.js';
 export { MonitoringSystem } from './MonitoringSystem.js';
 export { AutomationEngine } from './AutomationEngine.js';
 export { MoneyMaker } from './MoneyMaker.js';
+export { PersonalIntelligence } from './PersonalIntelligence.js';

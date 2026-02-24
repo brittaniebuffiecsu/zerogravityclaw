@@ -7,8 +7,8 @@ import type { ChatCompletionMessageParam } from "./llm.js";
 import { addMemory } from "./memory.js";
 
 // ── Configuration ────────────────────────────────────────────────
-const MAX_CONTEXT_CHARS = 24000;  // ~6000 tokens
-const KEEP_RECENT_MESSAGES = 6;   // Keep last N messages uncompressed
+const MAX_CONTEXT_CHARS = 8000;   // ~2000 tokens (Fits in Groq 6k TPM better)
+const KEEP_RECENT_MESSAGES = 4;   // Keep last N messages uncompressed
 
 /**
  * Estimate token count from text (rough: ~4 chars per token).
@@ -72,7 +72,8 @@ Output format:
 
 Keep the summary under 500 words. Be ruthlessly concise but don't lose critical context.`,
       messages: [{ role: "user", content: `Summarize this conversation history:\n\n${olderText}` }],
-      maxTokens: 1024,
+      maxTokens: 512,
+      lean: true,
     });
 
     const summary = summaryResponse.choices[0]?.message?.content ?? olderText.slice(0, 1000);

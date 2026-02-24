@@ -45,6 +45,10 @@ install_agent() {
   <dict>
     <key>GRAVITYCLAW_NO_OPEN</key>
     <string>1</string>
+    <key>GRAVITYCLAW_LAUNCHED_BY_AGENT</key>
+    <string>1</string>
+    <key>BUILD_TYPE</key>
+    <string>${BUILD_TYPE:-personal}</string>
   </dict>
 
   <key>WorkingDirectory</key>
@@ -54,10 +58,7 @@ install_agent() {
   <true/>
 
   <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key>
-    <false/>
-  </dict>
+  <true/>
 
   <key>StandardOutPath</key>
   <string>${LOG_STDOUT}</string>
@@ -73,6 +74,7 @@ PLIST
   /bin/launchctl enable "gui/$(id -u)/${LABEL}" >/dev/null 2>&1 || true
 
   echo "Installed LaunchAgent: ${LABEL}"
+  echo "Auto-start at login is enabled."
   echo "Plist: ${PLIST_PATH}"
   echo "Logs:"
   echo "  - ${LOG_STDOUT}"

@@ -7,11 +7,16 @@ import { runSoloAgent } from "./agent.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { getSettings, updateSettings, type AutomationRule } from "./dashboard/settings.js";
 import { addRun, updateRun } from "./dashboard/control-center.js";
-import { runAutonomousGuardian, scanAndOffloadPhotos } from "./mac-optimizer.js";
+import { runAutonomousGuardian, scanAndOffloadPhotos, generateHealthReport, notifyUser } from "./mac-optimizer.js";
 import { proactiveDaemonTick } from "./tools/core-scheduler.js";
+import { runUserIntelligenceUpdate } from "./tools/user-intelligence.js";
+import { reportRuntimeStatus } from "./dashboard/server.js";
+
+import { TaskManager } from "./dashboard-server/core/TaskManager.js";
 
 let botInstance: Bot | null = null;
 let ownerId: number | null = null;
+let taskManagerInstance: TaskManager | null = null;
 const activeJobs: Map<string, cron.ScheduledTask> = new Map();
 
 export interface SchedulerRuntimeConfig {
@@ -65,11 +70,17 @@ export function updateSchedulerRuntimeConfig(partial: Partial<SchedulerRuntimeCo
 }
 
 /**
- * Initialize the scheduler with the bot instance and owner ID.
+ * Initialize the scheduler with the bot instance, owner ID, and task manager.
  */
-export function initScheduler(bot: Bot, userId: number): void {
+export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManager): void {
   botInstance = bot;
   ownerId = userId;
+  taskManagerInstance = taskManager || null;
+  
+  reportRuntimeStatus({
+    state: "running",
+    message: "Scheduler initialized and background daemons started."
+  });
 
   // Load and start any existing automations
   refreshAutomationJobs();
@@ -79,6 +90,7 @@ export function initScheduler(bot: Bot, userId: number): void {
     if (!runtimeConfig.schedulerEnabled || !runtimeConfig.osGuardianEnabled) return;
     try {
       await runAutonomousGuardian(botInstance!, ownerId!);
+      reportRuntimeStatus({ message: "Autonomous Guardian run successful." });
     } catch (err: any) {
       console.error("  ❌ Autonomous Guardian failed:", err.message);
     }
@@ -101,6 +113,68 @@ export function initScheduler(bot: Bot, userId: number): void {
       await proactiveDaemonTick(botInstance!, ownerId!);
     } catch (err: any) {
       console.error("  ❌ Proactive Daemon failed:", err.message);
+    }
+  });
+
+  // Start the Daily Health Report (every day at 9 AM)
+  cron.schedule("0 9 * * *", async () => {
+    if (!runtimeConfig.schedulerEnabled) return;
+    try {
+      const report = generateHealthReport();
+      await notifyUser(botInstance!, ownerId!, report, "report");
+    } catch (err: any) {
+      console.error("  ❌ Health Report failed:", err.message);
+    }
+  });
+
+  // Start the User Intelligence Learning Scan (every day at 3 AM)
+  cron.schedule("0 3 * * *", async () => {
+    if (!runtimeConfig.schedulerEnabled) return;
+    try {
+      await runUserIntelligenceUpdate();
+    } catch (err: any) {
+      console.error("  ❌ User Intelligence scan failed:", err.message);
+    }
+  });
+
+  // ── Autonomous Idle Loop (Phase 28/Tiffanie Fusion) ────────────────
+  // Runs every 5 minutes. If no tasks are pending/running, triggers a proactive action.
+  cron.schedule("*/5 * * * *", async () => {
+    if (!runtimeConfig.schedulerEnabled || !botInstance || !ownerId) return;
+    
+    // Check if agent is paused
+    const { getControlCenterState } = await import("./dashboard/control-center.js");
+    if (getControlCenterState().agentControls.isPaused) return;
+
+    const pending = taskManagerInstance?.getPendingTasks().length || 0;
+    const running = taskManagerInstance?.getRunningTasks().length || 0;
+
+    if (pending === 0 && running === 0) {
+      console.log("  🪐 System Idle: Triggering autonomous proactive action...");
+      try {
+        const proactivePrompts = [
+          "Perform a quick system health check and optimize memory if needed.",
+          "Research the latest AI agent trends and summarize any breakthroughs.",
+          "Check recent conversation logs and suggest a way I can better assist you.",
+          "Brainstorm a new skill or tool that would improve our current workflow.",
+          "Scan local files for any redundant data and propose a cleanup plan."
+        ];
+        const randomPrompt = proactivePrompts[Math.floor(Math.random() * proactivePrompts.length)];
+        
+        await logActivity("system", "internal", "Autonomous Idle Loop triggered proactive action.", { prompt: randomPrompt });
+        const response = await runSoloAgent(randomPrompt, "You are acting autonomously because the system is idle. Focus on being proactive and helpful.");
+        
+        // Notify the user of the autonomous action
+        const msg = `🌙 **Autonomous Proactive Action**\n\nI noticed things were quiet, so I decided to:\n_${randomPrompt}_\n\n**Result:**\n${response}`;
+        
+        if (msg.length <= 4096) {
+          await botInstance.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" }).catch(() => botInstance!.api.sendMessage(ownerId!, msg));
+        } else {
+          await botInstance.api.sendMessage(ownerId, msg.slice(0, 4096), { parse_mode: "Markdown" }).catch(() => botInstance!.api.sendMessage(ownerId!, msg.slice(0, 4096)));
+        }
+      } catch (err: any) {
+        console.error("  ❌ Autonomous Idle Loop failed:", err.message);
+      }
     }
   });
 

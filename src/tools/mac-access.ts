@@ -5,11 +5,10 @@
 
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync } from "fs";
 import { execSync } from "child_process";
-import { join, resolve, basename } from "path";
+import { join, resolve, basename, dirname } from "path";
 import { homedir } from "os";
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
 import { security } from "../security.js";
-import { CAPABILITIES } from "../feature-flags.js";
 
 const HOME = homedir();
 
@@ -17,15 +16,85 @@ const HOME = homedir();
 
 const BLOCKED_COMMANDS = [
   "rm -rf /", "rm -rf ~", "rm -rf /*",
-  "sudo", "su ",
   "mkfs", "dd if=",
-  "chmod -R 777 /",
-  "shutdown", "reboot", "halt",
+  "diskutil eraseDisk",
   ":(){ :|:& };:",
   "> /dev/sda",
-  "curl | sh", "wget | sh",
-  "passwd",
 ];
+
+const HIGH_RISK_COMMAND_PATTERNS = [
+  /\brm\s+/i,
+  /\btrash\s+/i,
+  /\bmv\s+/i,
+  /\bcp\s+/i,
+  /\bchmod\s+/i,
+  /\bchown\s+/i,
+  /\blaunchctl\s+/i,
+  /\bdefaults\s+delete\b/i,
+  /\bkill(all)?\b/i,
+  /\bpkill\b/i,
+  /\bshutdown\b/i,
+  /\breboot\b/i,
+  /\bhalt\b/i,
+  /\binit\s+[06]\b/i,
+  /\bsudo\b/i,
+  /\bsu\s+/i,
+];
+
+const DELETION_COMMAND_PATTERNS = [
+  /\brm\s+/i,
+  /\btrash\s+/i,
+  /\bsrm\s+/i,
+  /\bfind\s+.+-delete\b/i,
+];
+
+const PERFORMANCE_DANGER_PATTERNS = [
+  /yes\s*>\s*\/dev\/null/i,
+  /:.\(\)\s*\{\s*:\|:&\s*;\s*\};\s*:/i,
+  /\bkillall\s+Finder\b/i,
+];
+
+const CRITICAL_PATH_PATTERNS = [
+  /\/Library\/Keychains/i,
+  /\/Users\/[^/]+\/\.ssh/i,
+  /\/Users\/[^/]+\/\.gnupg/i,
+  /\/Users\/[^/]+\/\.aws/i,
+  /\/Users\/[^/]+\/\.zshrc/i,
+  /\/Users\/[^/]+\/\.bashrc/i,
+  /\/Users\/[^/]+\/Library\/Application Support/i,
+  /\/Users\/[^/]+\/Documents/i,
+  /\/Users\/[^/]+\/Desktop/i,
+];
+
+function parseSafetyFlags(args: Record<string, unknown>): {
+  approvedByUser: boolean;
+  backupConfirmed: boolean;
+  backupPath: string;
+  approvalNote: string;
+} {
+  return {
+    approvedByUser: Boolean(args.approvedByUser),
+    backupConfirmed: Boolean(args.backupConfirmed),
+    backupPath: String(args.backupPath ?? "").trim(),
+    approvalNote: String(args.approvalNote ?? "").trim(),
+  };
+}
+
+function commandNeedsApproval(command: string): boolean {
+  return HIGH_RISK_COMMAND_PATTERNS.some((pattern) => pattern.test(command));
+}
+
+function commandIsDeletion(command: string): boolean {
+  return DELETION_COMMAND_PATTERNS.some((pattern) => pattern.test(command));
+}
+
+function commandCanDegradePerformance(command: string): boolean {
+  return PERFORMANCE_DANGER_PATTERNS.some((pattern) => pattern.test(command));
+}
+
+function pathIsCritical(filePath: string): boolean {
+  return CRITICAL_PATH_PATTERNS.some((pattern) => pattern.test(filePath));
+}
 
 function isSafePath(filePath: string): boolean {
   const resolved = resolve(filePath);
@@ -102,7 +171,7 @@ export const writeFileDefinition: ChatCompletionTool = {
   type: "function",
   function: {
     name: "write_file",
-    description: "Write or create a file on the local machine. Creates parent directories if needed. Restricted to the user's home directory.",
+    description: "Write or create a file on the local machine. Creates parent directories if needed. High-risk file targets require explicit user approval.",
     parameters: {
       type: "object",
       properties: {
@@ -114,6 +183,22 @@ export const writeFileDefinition: ChatCompletionTool = {
           type: "string",
           description: "The content to write to the file",
         },
+        approvedByUser: {
+          type: "boolean",
+          description: "Set true only if the user explicitly approved this risky file change.",
+        },
+        backupConfirmed: {
+          type: "boolean",
+          description: "Set true if a backup copy exists for sensitive/important files before overwrite.",
+        },
+        backupPath: {
+          type: "string",
+          description: "Path or location where backup copy is stored.",
+        },
+        approvalNote: {
+          type: "string",
+          description: "Optional note summarizing the user approval statement.",
+        },
       },
       required: ["path", "content"],
     },
@@ -124,6 +209,7 @@ export function writeLocalFile(args: Record<string, unknown>): string {
   const rawPath = String(args.path ?? "");
   const content = String(args.content ?? "");
   if (!rawPath) return "Error: No path provided.";
+  const safety = parseSafetyFlags(args);
 
   const filePath = rawPath.startsWith("/") ? rawPath : join(HOME, rawPath);
 
@@ -136,10 +222,24 @@ export function writeLocalFile(args: Record<string, unknown>): string {
   }
 
   try {
-    if (!CAPABILITIES.CAN_WRITE_CODE()) {
-      return "🔒 God Mode required: Direct file writing is restricted in this version. Please upgrade your license.";
+    const isCriticalTarget = pathIsCritical(filePath);
+    const fileExists = existsSync(filePath);
+    if ((isCriticalTarget || fileExists) && !safety.approvedByUser) {
+      return [
+        "⏸️ SAFETY PAUSE: Sensitive file change requires explicit user approval.",
+        "Provide write_file args with `approvedByUser: true` and `approvalNote` after user confirms.",
+      ].join(" ");
     }
-    const dir = join(filePath, "..");
+    if ((isCriticalTarget || fileExists) && !safety.backupConfirmed) {
+      return [
+        "⏸️ BACKUP REQUIRED: This write may overwrite important data.",
+        "Create a backup first, then call write_file with `backupConfirmed: true` and `backupPath`.",
+      ].join(" ");
+    }
+    if ((isCriticalTarget || fileExists) && safety.backupPath && !existsSync(resolve(safety.backupPath))) {
+      return `⏸️ BACKUP PATH NOT FOUND: "${safety.backupPath}" was not found. Confirm backup path before writing.`;
+    }
+    const dir = dirname(filePath);
     mkdirSync(dir, { recursive: true });
     writeFileSync(filePath, content, "utf-8");
     return `✅ Written ${content.length} bytes to ${filePath}`;
@@ -213,13 +313,29 @@ export const runCommandDefinition: ChatCompletionTool = {
   type: "function",
   function: {
     name: "run_command",
-    description: "Execute a shell command on the local machine and return the output. Dangerous commands are blocked for safety. Use for system info, development tasks, or automation.",
+    description: "Execute a shell command on the local machine and return output. High-risk/destructive commands require explicit user approval and backup confirmation where relevant.",
     parameters: {
       type: "object",
       properties: {
         command: {
           type: "string",
           description: "The shell command to execute",
+        },
+        approvedByUser: {
+          type: "boolean",
+          description: "Set true only if the user explicitly approved this risky command.",
+        },
+        backupConfirmed: {
+          type: "boolean",
+          description: "Set true if a backup exists before any delete/destructive operation.",
+        },
+        backupPath: {
+          type: "string",
+          description: "Backup location for files/data affected by destructive command.",
+        },
+        approvalNote: {
+          type: "string",
+          description: "Optional short note capturing the user's approval intent.",
         },
       },
       required: ["command"],
@@ -230,21 +346,47 @@ export const runCommandDefinition: ChatCompletionTool = {
 export function runLocalCommand(args: Record<string, unknown>): string {
   const command = String(args.command ?? "");
   if (!command) return "Error: No command provided.";
+  const safety = parseSafetyFlags(args);
+
+  if (commandCanDegradePerformance(command) && !safety.approvedByUser) {
+    return [
+      "⏸️ SAFETY PAUSE: This command may crash, freeze, or severely slow the system.",
+      "Ask user for explicit approval, then retry with `approvedByUser: true`.",
+    ].join(" ");
+  }
+
+  if (commandNeedsApproval(command) && !safety.approvedByUser) {
+    return [
+      "⏸️ SAFETY PAUSE: High-risk command requires explicit user approval.",
+      "Retry with `approvedByUser: true` and `approvalNote` after user confirms.",
+    ].join(" ");
+  }
+
+  if (commandIsDeletion(command) && !safety.backupConfirmed) {
+    return [
+      "⏸️ BACKUP REQUIRED: Destructive command detected.",
+      "Create at least one backup copy, then retry with `backupConfirmed: true` and `backupPath`.",
+    ].join(" ");
+  }
+
+  if (commandIsDeletion(command) && safety.backupPath && !existsSync(resolve(safety.backupPath))) {
+    return `⏸️ BACKUP PATH NOT FOUND: "${safety.backupPath}" was not found. Confirm backup path before deletion.`;
+  }
 
   // SecurityManager allowlist/blocklist check (ZeroClaw)
-  const cmdCheck = security.validateCommand(command);
+  const cmdCheck = security.validateCommandWithOptions(command, {
+    approvedByUser: safety.approvedByUser,
+  });
   if (!cmdCheck.allowed) return cmdCheck.reason;
 
   // Data exfiltration prevention (anti-hacking)
-  const exfilCheck = security.validateCommandExfiltration(command);
+  const exfilCheck = security.validateCommandExfiltrationWithOptions(command, {
+    approvedByUser: safety.approvedByUser,
+  });
   if (!exfilCheck.allowed) return exfilCheck.reason;
 
   if (!security.getConfig().jailbreakMode && !isSafeCommand(command)) {
-    return `🔒 Blocked: This command has been flagged as potentially dangerous. Blocked commands include: sudo, rm -rf /, shutdown, etc.`;
-  }
-
-  if (!CAPABILITIES.CAN_RUN_COMMANDS()) {
-    return "🔒 God Mode required: External shell execution is restricted in this version. Please upgrade your license.";
+    return `🔒 Blocked: This command matches an irreversible-damage pattern (disk wipe/fork bomb/root wipe).`;
   }
 
   try {

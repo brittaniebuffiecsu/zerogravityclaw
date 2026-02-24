@@ -9,6 +9,22 @@ import { join } from "path";
 const DATA_DIR = join(process.cwd(), "data");
 const IDENTITY_FILE = join(DATA_DIR, "identity.json");
 const SOUL_PATH = join(process.cwd(), "soul.md");
+const PRIMARY_AGENT_DEFAULT_NAME = "Tiffanie";
+const PRIMARY_AGENT_DEFAULT_NICKNAME = "Tiff";
+const PRIMARY_AGENT_DEFAULT_FULL_NAME = "Tiffanie AI";
+
+const LEGACY_PRIMARY_NAME_NORMALIZED = new Set([
+  "zerozerogravityclaw",
+  "zerogravityclaw",
+  "gravity claw",
+  "gc",
+]);
+
+const LEGACY_FULL_NAME_NORMALIZED = new Set([
+  "zerozerogravityclaw ai",
+  "zerogravityclaw ai",
+  "gravity claw ai",
+]);
 
 // ── AIEOS Schema ─────────────────────────────────────────────────
 
@@ -56,7 +72,11 @@ export interface AieosPayload {
 
 const DEFAULT_IDENTITY: AieosPayload = {
   identity: {
-    names: { first: "ZeroZeroGravityClaw", nickname: "GC", full: "ZeroZeroGravityClaw AI" },
+    names: {
+      first: PRIMARY_AGENT_DEFAULT_NAME,
+      nickname: PRIMARY_AGENT_DEFAULT_NICKNAME,
+      full: PRIMARY_AGENT_DEFAULT_FULL_NAME,
+    },
     bio: { species: "AI Agent", origin_story: "Born from the fusion of Agent Zero, ZeroClaw, and OpenClaw architectures" },
   },
   psychology: {
@@ -88,6 +108,40 @@ const DEFAULT_IDENTITY: AieosPayload = {
   },
 };
 
+function normalize(value: string | undefined): string {
+  return (value || "").trim().toLowerCase();
+}
+
+function migrateLegacyMainAgentName(payload: AieosPayload): { payload: AieosPayload; changed: boolean } {
+  const names = payload.identity?.names;
+  if (!names) {
+    return { payload, changed: false };
+  }
+
+  const firstNormalized = normalize(names.first);
+  const fullNormalized = normalize(names.full);
+  const nicknameNormalized = normalize(names.nickname);
+
+  let changed = false;
+
+  if (!names.first || LEGACY_PRIMARY_NAME_NORMALIZED.has(firstNormalized)) {
+    names.first = PRIMARY_AGENT_DEFAULT_NAME;
+    changed = true;
+  }
+
+  if (!names.full || LEGACY_FULL_NAME_NORMALIZED.has(fullNormalized)) {
+    names.full = PRIMARY_AGENT_DEFAULT_FULL_NAME;
+    changed = true;
+  }
+
+  if (!names.nickname || nicknameNormalized === "gc" || nicknameNormalized === "zgc") {
+    names.nickname = PRIMARY_AGENT_DEFAULT_NICKNAME;
+    changed = true;
+  }
+
+  return { payload, changed };
+}
+
 // ── Identity Management ──────────────────────────────────────────
 
 /**
@@ -98,7 +152,12 @@ export function loadIdentity(): AieosPayload {
 
   if (existsSync(IDENTITY_FILE)) {
     try {
-      return JSON.parse(readFileSync(IDENTITY_FILE, "utf-8"));
+      const parsed = JSON.parse(readFileSync(IDENTITY_FILE, "utf-8")) as AieosPayload;
+      const { payload, changed } = migrateLegacyMainAgentName(parsed);
+      if (changed) {
+        writeFileSync(IDENTITY_FILE, JSON.stringify(payload, null, 2), "utf-8");
+      }
+      return payload;
     } catch {
       console.warn("  ⚠️ Failed to parse identity.json, using default");
     }
@@ -107,6 +166,11 @@ export function loadIdentity(): AieosPayload {
   // Create default identity
   writeFileSync(IDENTITY_FILE, JSON.stringify(DEFAULT_IDENTITY, null, 2), "utf-8");
   return DEFAULT_IDENTITY;
+}
+
+export function getPrimaryAgentDisplayName(): string {
+  const identity = loadIdentity();
+  return identity.identity?.names?.first || PRIMARY_AGENT_DEFAULT_NAME;
 }
 
 /**

@@ -42,6 +42,13 @@ export interface PersonalitySettings {
   voice: VoiceSettings;
 }
 
+export interface WorkspaceSettings {
+  contentOutputPath: string;
+  businessContentPath: string;
+  mediaLibraryPath: string;
+  exportsPath: string;
+}
+
 export interface AutomationRule {
   id: string;
   name: string;
@@ -54,6 +61,26 @@ export interface ToolConfig {
   name: string;
   enabled: boolean;
   description: string;
+}
+
+export interface OrchestrationSettings {
+  adaptiveScaling: boolean;
+  cloudPreference: "auto" | "cloud-first" | "balanced" | "local-first";
+  minAgents: number;
+  maxAgentsLocal: number;
+  maxAgentsCloud: number;
+  allowSubteams: boolean;
+  maxSubteamSizeLocal: number;
+  maxSubteamSizeCloud: number;
+  maxTotalWorkersLocal: number;
+  maxTotalWorkersCloud: number;
+}
+
+export interface SubscriptionSettings {
+  plan: "free" | "starter" | "pro" | "business" | "godmode";
+  appStoreCompliant: boolean;
+  godModePurchaseUrl: string;
+  godModeDownloadUrl: string;
 }
 
 export interface IdeaEntry {
@@ -71,6 +98,9 @@ export interface Settings {
   theme: ThemeSettings;
   userProfile: UserProfile;
   personality: PersonalitySettings;
+  workspace: WorkspaceSettings;
+  orchestration: OrchestrationSettings;
+  subscription: SubscriptionSettings;
   tools: ToolConfig[];
   automations: AutomationRule[];
   ideas: IdeaEntry[];
@@ -120,6 +150,30 @@ const DEFAULT_SETTINGS: Settings = {
       style: "Warm and conversational",
       elevenLabsVoiceId: "6aDn1KB0hjpdcocrUkmq",
     },
+  },
+  workspace: {
+    contentOutputPath: "./output/content",
+    businessContentPath: "./business",
+    mediaLibraryPath: "./output/media",
+    exportsPath: "./output/exports",
+  },
+  orchestration: {
+    adaptiveScaling: true,
+    cloudPreference: "auto",
+    minAgents: 5,
+    maxAgentsLocal: 8,
+    maxAgentsCloud: 16,
+    allowSubteams: true,
+    maxSubteamSizeLocal: 2,
+    maxSubteamSizeCloud: 5,
+    maxTotalWorkersLocal: 28,
+    maxTotalWorkersCloud: 80,
+  },
+  subscription: {
+    plan: "free",
+    appStoreCompliant: process.env.BUILD_TYPE === "public",
+    godModePurchaseUrl: "https://zerogravityclaw.com/godmode",
+    godModeDownloadUrl: "https://zerogravityclaw.com/downloads/godmode",
   },
   tools: [
     { name: "get_current_time", enabled: true, description: "Returns the current date and time" },
@@ -198,7 +252,24 @@ export function loadSettings(): void {
   if (existsSync(SETTINGS_FILE)) {
     try {
       const raw = JSON.parse(readFileSync(SETTINGS_FILE, "utf-8"));
-      settings = { ...DEFAULT_SETTINGS, ...raw };
+      settings = {
+        ...DEFAULT_SETTINGS,
+        ...raw,
+        theme: { ...DEFAULT_SETTINGS.theme, ...(raw.theme || {}) },
+        userProfile: { ...DEFAULT_SETTINGS.userProfile, ...(raw.userProfile || {}) },
+        personality: {
+          ...DEFAULT_SETTINGS.personality,
+          ...(raw.personality || {}),
+          voice: {
+            ...DEFAULT_SETTINGS.personality.voice,
+            ...((raw.personality && raw.personality.voice) || {}),
+          },
+        },
+        workspace: { ...DEFAULT_SETTINGS.workspace, ...(raw.workspace || {}) },
+        orchestration: { ...DEFAULT_SETTINGS.orchestration, ...(raw.orchestration || {}) },
+        subscription: { ...DEFAULT_SETTINGS.subscription, ...(raw.subscription || {}) },
+        apiKeys: { ...DEFAULT_SETTINGS.apiKeys, ...(raw.apiKeys || {}) },
+      };
     } catch {
       settings = structuredClone(DEFAULT_SETTINGS);
     }
@@ -218,7 +289,24 @@ export function getSettings(): Settings {
 
 /** Update a section of settings */
 export function updateSettings(partial: Partial<Settings>): Settings {
-  settings = { ...settings, ...partial };
+  settings = {
+    ...settings,
+    ...partial,
+    theme: { ...settings.theme, ...(partial.theme || {}) },
+    userProfile: { ...settings.userProfile, ...(partial.userProfile || {}) },
+    personality: {
+      ...settings.personality,
+      ...(partial.personality || {}),
+      voice: {
+        ...settings.personality.voice,
+        ...((partial.personality && partial.personality.voice) || {}),
+      },
+    },
+    workspace: { ...settings.workspace, ...(partial.workspace || {}) },
+    orchestration: { ...settings.orchestration, ...(partial.orchestration || {}) },
+    subscription: { ...settings.subscription, ...(partial.subscription || {}) },
+    apiKeys: { ...settings.apiKeys, ...(partial.apiKeys || {}) },
+  };
   saveSettings();
   return settings;
 }
@@ -232,7 +320,14 @@ export function updateTheme(theme: Partial<ThemeSettings>): ThemeSettings {
 
 /** Update personality settings */
 export function updatePersonality(personality: Partial<PersonalitySettings>): PersonalitySettings {
-  settings.personality = { ...settings.personality, ...personality };
+  settings.personality = {
+    ...settings.personality,
+    ...personality,
+    voice: {
+      ...settings.personality.voice,
+      ...((personality && personality.voice) || {}),
+    },
+  };
   saveSettings();
   return settings.personality;
 }

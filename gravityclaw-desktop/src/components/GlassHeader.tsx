@@ -1,27 +1,67 @@
 import React from 'react';
-import { Sparkles, Wifi, WifiOff } from 'lucide-react';
+import { ArrowUpRight, RadioTower, Wifi, WifiOff } from 'lucide-react';
 
-interface GlassHeaderProps { connected: boolean; }
+interface GlassHeaderProps {
+  connected: boolean;
+  activeTab: string;
+  activeAgents: number;
+  pendingTasks: number;
+}
 
-export const GlassHeader: React.FC<GlassHeaderProps> = ({ connected }) => (
-  <header className="glass-header px-6 py-4 flex items-center justify-between">
-    <div className="flex items-center gap-3">
-      <div className="relative animate-float cursor-pointer">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 to-yellow-400 flex items-center justify-center shadow-[0_0_20px_rgba(255,105,180,0.4)] border border-white/20">
-          <Sparkles className="w-6 h-6 text-white" />
-        </div>
-        <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center border-2 border-[#0a0612] shadow-lg">
-          <span className="text-[10px] font-bold">🪐</span>
-        </div>
+const tabLabel: Record<string, string> = {
+  control: 'Control Center',
+  dashboard: 'Dashboard',
+  chat: 'Chat',
+  agents: 'Agents',
+  tasks: 'Tasks',
+  mac: 'Mac',
+  automations: 'Automations',
+  money: 'Money',
+  skills: 'Skills',
+  cline: 'Cline',
+  settings: 'Settings'
+};
+
+export const GlassHeader: React.FC<GlassHeaderProps> = ({ connected, activeTab, activeAgents, pendingTasks }) => (
+  <header className="glass-header">
+    <div className="zgc-header-main">
+      <div className="zgc-header-title">
+        <p className="kicker-text">Active Module</p>
+        <h2>{tabLabel[activeTab] || 'Dashboard'}</h2>
+        <p className="zgc-header-subtitle">Figma-inspired operator layout tuned for fast multi-agent control.</p>
       </div>
-      <div>
-        <h1 className="text-2xl font-bold gradient-text tracking-tight">ZeroGravityClaw</h1>
-        <p className="text-sm text-pink-300/70 font-medium">Mission Control & AI Core</p>
+
+      <div className="zgc-header-stats">
+        <div className="zgc-header-stat">
+          <span>Fleet</span>
+          <strong className="kpi-mono">{activeAgents.toString().padStart(2, '0')}</strong>
+          <small>Active agents</small>
+        </div>
+        <div className="zgc-header-stat">
+          <span>Queue</span>
+          <strong className="kpi-mono">{pendingTasks.toString().padStart(2, '0')}</strong>
+          <small>Pending tasks</small>
+        </div>
+        <button type="button" className="zgc-header-action">
+          Open Mission Feed
+          <ArrowUpRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full glass-badge ${connected ? 'bg-green-500/20' : 'bg-red-500/20'}`}>
-      {connected ? <><Wifi className="w-4 h-4 text-green-400" /><span className="text-xs text-green-400 font-medium">Connected</span></>
-                 : <><WifiOff className="w-4 h-4 text-red-400" /><span className="text-xs text-red-400 font-medium">Disconnected</span></>}
+
+    <div className={`zgc-connection-pill ${connected ? 'is-online' : 'is-offline'}`}>
+      <RadioTower className="w-3.5 h-3.5" />
+      {connected ? (
+        <>
+          <Wifi className="w-4 h-4" />
+          <span>Connected to runtime stream</span>
+        </>
+      ) : (
+        <>
+          <WifiOff className="w-4 h-4" />
+          <span>Realtime stream disconnected</span>
+        </>
+      )}
     </div>
   </header>
 );

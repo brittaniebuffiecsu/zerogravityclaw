@@ -45,6 +45,8 @@ export interface AgentControlState {
   researcherEnabled: boolean;
   heartbeatEnabled: boolean;
   agentChatEnabled: boolean;
+  isPaused: boolean;
+  subagentsPaused: boolean;
 }
 
 export interface ControlCenterState {
@@ -64,6 +66,8 @@ const DEFAULT_STATE: ControlCenterState = {
     researcherEnabled: true,
     heartbeatEnabled: true,
     agentChatEnabled: true,
+    isPaused: false,
+    subagentsPaused: false,
   },
 };
 
