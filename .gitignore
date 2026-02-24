@@ -38,3 +38,6 @@ data/
 *.zip
 *.dmg
 *.app/
+
+# Local Netlify folder
+.netlify
