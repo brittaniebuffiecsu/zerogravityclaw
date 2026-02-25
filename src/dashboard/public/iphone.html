@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#09070d" />
+    <title>ZGC iPhone Command</title>
+    <link rel="manifest" href="/iphone-manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/iphone.css" />
+  </head>
+  <body>
+    <div class="ambient-layer" aria-hidden="true"></div>
+    <main class="shell">
+      <header class="hero card">
+        <div>
+          <p class="kicker">ZGC Mobile Ops</p>
+          <h1>iPhone Dashboard</h1>
+          <p class="muted">Quick-capture notes, trigger tasks, and monitor runtime from one screen.</p>
+        </div>
+        <span class="pill" id="runtimePill">Checking...</span>
+      </header>
+
+      <section class="card capture-card">
+        <div class="card-head">
+          <h2>Quick Capture</h2>
+          <button class="btn btn-ghost" id="clearCaptureBtn" type="button">Clear</button>
+        </div>
+        <textarea
+          id="quickNoteInput"
+          class="input textarea"
+          placeholder="Paste iPhone Notes checklist here (e.g. - [ ] call client)"
+        ></textarea>
+        <div class="grid-two">
+          <label class="field">
+            <span>Priority</span>
+            <select id="quickPriorityInput" class="input">
+              <option value="medium">Medium</option>
+              <option value="high" selected>High</option>
+              <option value="low">Low</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Tags</span>
+            <input id="quickTagsInput" class="input" type="text" placeholder="iphone,notes,inbox" />
+          </label>
+        </div>
+        <label class="toggle">
+          <input id="quickAutoRunInput" type="checkbox" />
+          Auto-run first imported tasks
+        </label>
+        <button class="btn btn-primary" id="sendCaptureBtn" type="button">Send to ZGC</button>
+      </section>
+
+      <section class="status-wrap">
+        <section class="card status-card">
+          <div class="status-row">
+            <div>
+              <p class="label">Bot</p>
+              <p class="value" id="botStateValue">--</p>
+            </div>
+            <div>
+              <p class="label">Model</p>
+              <p class="value" id="modelValue">--</p>
+            </div>
+            <div>
+              <p class="label">Updated</p>
+              <p class="value" id="updatedValue">--</p>
+            </div>
+          </div>
+          <p class="muted" id="runtimeMessageValue">Loading runtime...</p>
+        </section>
+
+        <section class="card actions-card">
+          <div class="card-head">
+            <h2>Command Actions</h2>
+          </div>
+          <div class="action-grid">
+            <button class="btn" id="refreshBtn" type="button">Refresh</button>
+            <button class="btn" id="copyAppUrlBtn" type="button">Copy App URL</button>
+            <a class="btn" href="/call.html">Voice Call</a>
+            <a class="btn" href="/index.html">Full Dashboard</a>
+          </div>
+          <p class="muted">Install on iPhone: Safari Share -> Add to Home Screen.</p>
+        </section>
+      </section>
+
+      <section class="card tasks-card">
+        <div class="card-head">
+          <h2>Task Board Snapshot</h2>
+          <span class="muted" id="taskMeta">0 tasks</span>
+        </div>
+        <div class="task-list" id="taskList">
+          <div class="task-empty">Loading tasks...</div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="toast-rack" id="toastRack"></aside>
+    <script src="/iphone.js" type="module"></script>
+  </body>
+</html>

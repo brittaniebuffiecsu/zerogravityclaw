@@ -4,10 +4,10 @@ const POLL_IDLE_MS = 26000;
 const LIFE_STORAGE_KEY = "zgc.life.os.v4";
 const SHOWCASE_STORAGE_KEY = "zgc.showcase.v1";
 const COMMAND_STORAGE_KEY = "zgc.command.deck.v1";
-const UI_CUSTOMIZATION_STORAGE_KEY = "zgc.ui.customization.v1";
-const UI_COLOR_MIGRATION_KEY = "zgc.ui.palette.migration.v3";
+const UI_CUSTOMIZATION_STORAGE_KEY = "zgc.ui.customization.v3";
+const UI_COLOR_MIGRATION_KEY = "zgc.ui.palette.migration.v5";
 const UI_TEMPLATE_LIBRARY_STORAGE_KEY = "zgc.ui.template-library.v1";
-const UI_STYLESHEET_STORAGE_KEY = "zgc.ui.stylesheet.v1";
+const UI_STYLESHEET_STORAGE_KEY = "zgc.ui.stylesheet.v2";
 const AGENT_AVATAR_STORAGE_KEY = "zgc.agent.avatars.v1";
 const LIFE_SLIDESHOW_INTERVAL_MS = 4200;
 const MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024;
@@ -63,6 +63,19 @@ const UI_PRESETS = {
       bgEnd: "#152438",
       text: "#f4fbff",
       muted: "#caddea",
+    },
+  },
+  obsidian_rose_gold: {
+    label: "Obsidian Rose Gold",
+    colors: {
+      primary: "#ff4ea8",
+      accent: "#d6a24f",
+      tertiary: "#ffd8ec",
+      bgStart: "#020103",
+      bgMid: "#09060d",
+      bgEnd: "#140d17",
+      text: "#fff4fb",
+      muted: "#dcc5d3",
     },
   },
 };
@@ -148,6 +161,17 @@ const BUILTIN_UI_TEMPLATE_BLUEPRINTS = [
       layout: { mode: "balanced", sidebarWidth: 300, gap: 12, radius: 14 },
       glass: { blur: 22, saturation: 148, surfaceAlpha: 0.7, borderAlpha: 0.33 },
       typography: { mainFont: "Space Grotesk", displayFont: "DM Serif Display", monoFont: "IBM Plex Mono" },
+    },
+  },
+  {
+    id: "obsidian-command",
+    name: "Obsidian Command",
+    description: "Black, pink, and metallic-gold executive command surface with compact cards.",
+    presetId: "obsidian_rose_gold",
+    overrides: {
+      layout: { mode: "focus", sidebarWidth: 300, gap: 12, radius: 16, cardPadding: 12 },
+      glass: { blur: 24, saturation: 146, surfaceAlpha: 0.74, borderAlpha: 0.36 },
+      typography: { mainFont: "Sora", displayFont: "Fraunces", monoFont: "Space Mono" },
     },
   },
 ];
@@ -508,7 +532,7 @@ function normalizeHiddenIds(hidden, allowed, fallbackOrder) {
 
 function createDefaultUiCustomization() {
   return {
-    presetId: "rose_glass",
+    presetId: "obsidian_rose_gold",
     identity: {
       dashboardName: "",
       avatarEmoji: "",
@@ -521,23 +545,23 @@ function createDefaultUiCustomization() {
       heroSubtitle: "",
     },
     colors: {
-      ...UI_PRESETS.rose_glass.colors,
+      ...UI_PRESETS.obsidian_rose_gold.colors,
     },
     backgroundImageUrl: "",
     backgroundImageOpacity: 0.25,
     glass: {
-      blur: 24,
-      saturation: 138,
-      surfaceAlpha: 0.68,
-      borderAlpha: 0.34,
+      blur: 22,
+      saturation: 152,
+      surfaceAlpha: 0.74,
+      borderAlpha: 0.38,
     },
     layout: {
-      mode: "balanced",
-      sidebarWidth: 310,
-      maxWidth: 1760,
-      gap: 12,
-      radius: 14,
-      cardPadding: 12,
+      mode: "focus",
+      sidebarWidth: 296,
+      maxWidth: 1800,
+      gap: 14,
+      radius: 16,
+      cardPadding: 13,
     },
     panels: {
       order: [...NAV_PANEL_DEFAULT_ORDER],
@@ -549,10 +573,10 @@ function createDefaultUiCustomization() {
     },
     typography: {
       baseScale: 1,
-      headingScale: 1,
-      mainFont: "Manrope",
+      headingScale: 1.04,
+      mainFont: "Sora",
       displayFont: "Fraunces",
-      monoFont: "JetBrains Mono",
+      monoFont: "Space Mono",
     },
     effects: {
       motion: true,
@@ -642,11 +666,11 @@ function normalizeUiCustomization(raw) {
 }
 
 function clonePresetState(presetId) {
-  const preset = UI_PRESETS[presetId] || UI_PRESETS.rose_glass;
+  const preset = UI_PRESETS[presetId] || UI_PRESETS.obsidian_rose_gold;
   const defaults = createDefaultUiCustomization();
   return normalizeUiCustomization({
     ...defaults,
-    presetId: presetId in UI_PRESETS ? presetId : "rose_glass",
+    presetId: presetId in UI_PRESETS ? presetId : "obsidian_rose_gold",
     colors: {
       ...defaults.colors,
       ...preset.colors,
@@ -666,10 +690,10 @@ function initUiCustomizationState() {
   const shouldForceRoseRefresh =
     state.uiCustomization?.presetId === "rose_glass" || shouldMigratePaletteToRose(state.uiCustomization);
   if (!alreadyMigrated && shouldForceRoseRefresh) {
-    state.uiCustomization.presetId = "rose_glass";
+    state.uiCustomization.presetId = "obsidian_rose_gold";
     state.uiCustomization.colors = {
       ...state.uiCustomization.colors,
-      ...UI_PRESETS.rose_glass.colors,
+      ...UI_PRESETS.obsidian_rose_gold.colors,
     };
     saveUiCustomizationState();
   }
@@ -680,6 +704,40 @@ function initUiCustomizationState() {
       // ignore storage errors
     }
   }
+
+  // Enforce the requested global visual direction: black + pink + metallic gold.
+  state.uiCustomization.presetId = "obsidian_rose_gold";
+  state.uiCustomization.colors = {
+    ...state.uiCustomization.colors,
+    ...UI_PRESETS.obsidian_rose_gold.colors,
+  };
+  // Keep the public dashboard layout stable and predictable even if old local config existed.
+  state.uiCustomization.layout = {
+    ...state.uiCustomization.layout,
+    mode: "focus",
+    sidebarWidth: 296,
+    maxWidth: 1800,
+    gap: 14,
+    radius: 16,
+    cardPadding: 13,
+  };
+  state.uiCustomization.panels = {
+    order: [...NAV_PANEL_DEFAULT_ORDER],
+    hidden: [],
+  };
+  state.uiCustomization.overviewModules = {
+    order: [...OVERVIEW_MODULE_DEFAULT_ORDER],
+    hidden: [],
+  };
+  state.uiCustomization.typography = {
+    ...state.uiCustomization.typography,
+    mainFont: "Sora",
+    displayFont: "Fraunces",
+    monoFont: "Space Mono",
+    baseScale: 1,
+    headingScale: 1.04,
+  };
+  saveUiCustomizationState();
 }
 
 function saveUiCustomizationState() {
@@ -719,11 +777,14 @@ function normalizeUiStylesheetState(raw) {
 
 function initUiStylesheetState() {
   try {
+    // Hard reset legacy stylesheet overrides so core dashboard theme stays consistent.
+    localStorage.removeItem("zgc.ui.stylesheet.v1");
     const raw = localStorage.getItem(UI_STYLESHEET_STORAGE_KEY);
     state.uiStylesheet = normalizeUiStylesheetState(raw ? JSON.parse(raw) : null);
   } catch {
     state.uiStylesheet = createDefaultUiStylesheetState();
   }
+  state.uiStylesheet.enabled = false;
 }
 
 function saveUiStylesheetState() {
@@ -2883,6 +2944,87 @@ function bindPlannerActions() {
     }
   });
 
+  const runNotesImport = async (mode) => {
+    const priority = el("taskPriorityInput")?.value || "medium";
+    const tags = (el("taskTagsInput")?.value || "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const autoRun = Boolean(el("notesImportAutoRunInput")?.checked);
+    const folder = (el("notesImportFolderInput")?.value || "").trim();
+    const noteQuery = (el("notesImportQueryInput")?.value || "").trim();
+    const textInput = el("notesImportTextInput");
+    const pastedText = textInput?.value?.trim() || "";
+
+    if (mode === "text" && !pastedText) {
+      notify("Paste your iPhone Notes text first.", "error");
+      return;
+    }
+
+    const payload = {
+      source: mode === "text" ? "text_import" : "apple_notes",
+      text: mode === "text" ? pastedText : "",
+      folder,
+      noteQuery,
+      priority,
+      tags,
+      autoRun,
+      autoRunLimit: 3,
+    };
+
+    try {
+      const result = await api("/api/integrations/notes/import", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const created = Number(result?.created || 0);
+      const skipped = Number(result?.skippedDuplicates || 0);
+      const autoRunDone = Number(result?.autoRun?.completed || 0);
+      const autoRunFailed = Number(result?.autoRun?.failed || 0);
+      const summaryParts = [
+        `Imported ${created} task${created === 1 ? "" : "s"}`,
+        skipped ? `${skipped} duplicate${skipped === 1 ? "" : "s"} skipped` : "",
+        autoRun ? `auto-run: ${autoRunDone} done${autoRunFailed ? `, ${autoRunFailed} failed` : ""}` : "",
+      ].filter(Boolean);
+      notify(summaryParts.join(" • ") || "Import completed.");
+      if (result?.hint) {
+        notify(String(result.hint));
+      }
+      if (mode === "text" && created > 0 && textInput) {
+        textInput.value = "";
+      }
+      await refreshAll({ quiet: true });
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  };
+
+  const importAppleBtn = el("importAppleNotesTasksBtn");
+  importAppleBtn?.addEventListener("click", async () => {
+    importAppleBtn.disabled = true;
+    const originalLabel = importAppleBtn.textContent;
+    importAppleBtn.textContent = "Importing...";
+    try {
+      await runNotesImport("apple");
+    } finally {
+      importAppleBtn.disabled = false;
+      importAppleBtn.textContent = originalLabel || "Import Apple Notes";
+    }
+  });
+
+  const importPastedBtn = el("importPastedNotesTasksBtn");
+  importPastedBtn?.addEventListener("click", async () => {
+    importPastedBtn.disabled = true;
+    const originalLabel = importPastedBtn.textContent;
+    importPastedBtn.textContent = "Importing...";
+    try {
+      await runNotesImport("text");
+    } finally {
+      importPastedBtn.disabled = false;
+      importPastedBtn.textContent = originalLabel || "Import Pasted List";
+    }
+  });
+
   const board = el("taskBoard");
   board?.addEventListener("click", async (event) => {
     const target = event.target.closest("button[data-action]");
@@ -3316,6 +3458,13 @@ function formatPlanPrice(plan) {
   return "Custom pricing";
 }
 
+function setSubscriptionModalOpen(open) {
+  const modal = el("subscriptionModal");
+  if (!(modal instanceof HTMLElement)) return;
+  modal.hidden = !open;
+  document.body.classList.toggle("modal-open", Boolean(open));
+}
+
 function bindControlActions() {
   el("saveAgentControlsBtn")?.addEventListener("click", async () => {
     const requestedScheduler = Boolean(el("toggle-schedulerEnabled")?.checked);
@@ -3582,6 +3731,24 @@ function bindControlActions() {
     }
   });
 
+  el("openSubscriptionModalBtn")?.addEventListener("click", () => {
+    setSubscriptionModalOpen(true);
+  });
+
+  el("closeSubscriptionModalBtn")?.addEventListener("click", () => {
+    setSubscriptionModalOpen(false);
+  });
+
+  el("subscriptionModalBackdrop")?.addEventListener("click", () => {
+    setSubscriptionModalOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setSubscriptionModalOpen(false);
+    }
+  });
+
   el("setPlanBtn")?.addEventListener("click", async () => {
     const plan = String(el("planSelect")?.value || "").trim();
     if (!plan) {
@@ -3810,8 +3977,111 @@ async function runEliteMember(memberId, message, options = {}) {
 }
 
 function bindPersonalActions() {
+  const setInboxSuiteFromResponse = (payload) => {
+    if (!state.personalHub) state.personalHub = {};
+    if (payload && payload.inboxSuite) {
+      state.personalHub.inboxSuite = payload.inboxSuite;
+      return;
+    }
+    if (payload && payload.snapshot) {
+      state.personalHub.inboxSuite = payload.snapshot;
+      return;
+    }
+    if (payload && payload.stats && payload.smartFolders) {
+      state.personalHub.inboxSuite = payload;
+    }
+  };
+
+  const runInboxAction = async ({ action, sender = "", itemIds = [], keepCount = undefined, note = "" }) => {
+    const payload = await api("/api/personal/inbox-suite/actions", {
+      method: "POST",
+      body: JSON.stringify({ action, sender, itemIds, keepCount, note }),
+    });
+    setInboxSuiteFromResponse(payload);
+    renderPersonal();
+    return payload;
+  };
+
   el("syncPersonalBtn")?.addEventListener("click", async () => {
     await syncPersonalHub();
+  });
+
+  el("syncInboxSuiteBtn")?.addEventListener("click", async () => {
+    try {
+      const snapshot = await api("/api/personal/inbox-suite/sync", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setInboxSuiteFromResponse(snapshot);
+      renderPersonal();
+      notify("Inbox premium suite synced.");
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxQuickUnsubscribeBtn")?.addEventListener("click", async () => {
+    const candidates = state.personalHub?.inboxSuite?.unsubscribeCandidates || [];
+    if (!candidates.length) {
+      notify("No unsubscribe candidates right now.");
+      return;
+    }
+    const top = candidates.slice(0, 3).map((item) => item.id);
+    try {
+      await runInboxAction({ action: "unsubscribe", itemIds: top, note: "Quick unsubscribe top 3" });
+      notify("Top unsubscribe actions queued.");
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxQuickArchiveBtn")?.addEventListener("click", async () => {
+    const candidates = state.personalHub?.inboxSuite?.unsubscribeCandidates || [];
+    const newsletterIds = candidates.filter((item) => (item.tags || []).includes("newsletter")).slice(0, 15).map((item) => item.id);
+    if (!newsletterIds.length) {
+      notify("No newsletter messages to archive.");
+      return;
+    }
+    try {
+      await runInboxAction({ action: "archive", itemIds: newsletterIds, note: "Quick archive newsletters" });
+      notify("Newsletter archive action queued.");
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxRuleForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = String(el("inboxRuleNameInput")?.value || "").trim() || "Inbox rule";
+    const subjectIncludes = String(el("inboxRuleSubjectInput")?.value || "").trim();
+    const senderIncludes = String(el("inboxRuleSenderInput")?.value || "").trim();
+    const tag = String(el("inboxRuleTagSelect")?.value || "").trim();
+    const olderThanDays = Number(el("inboxRuleAgeInput")?.value || 0) || 0;
+    const action = String(el("inboxRuleActionSelect")?.value || "archive").trim();
+
+    try {
+      const result = await api("/api/personal/inbox-suite/rules", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          action,
+          matcher: {
+            subjectIncludes,
+            senderIncludes,
+            tag,
+            olderThanDays,
+          },
+        }),
+      });
+      setInboxSuiteFromResponse(result);
+      renderPersonal();
+      notify("Auto-clean rule added.");
+      if (el("inboxRuleNameInput")) el("inboxRuleNameInput").value = "";
+      if (el("inboxRuleSubjectInput")) el("inboxRuleSubjectInput").value = "";
+      if (el("inboxRuleSenderInput")) el("inboxRuleSenderInput").value = "";
+    } catch (error) {
+      notify(error.message, "error");
+    }
   });
 
   el("refreshAppsBtn")?.addEventListener("click", async () => {
@@ -3839,6 +4109,121 @@ function bindPersonalActions() {
       notify("Mood check-in saved.");
       const noteInput = el("moodCheckinNote");
       if (noteInput) noteInput.value = "";
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxScreenerList")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action='inbox-screener']");
+    if (!button) return;
+    const sender = String(button.dataset.sender || "").trim();
+    const decision = String(button.dataset.decision || "").trim();
+    if (!sender || !decision) return;
+
+    try {
+      const result = await api("/api/personal/inbox-suite/screener", {
+        method: "POST",
+        body: JSON.stringify({ sender, decision }),
+      });
+      setInboxSuiteFromResponse(result);
+      renderPersonal();
+      notify(`Sender ${decision === "allow" ? "allowed" : "blocked"}.`);
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxPrivacyList")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action='inbox-screener']");
+    if (!button) return;
+    const sender = String(button.dataset.sender || "").trim();
+    const decision = String(button.dataset.decision || "").trim();
+    if (!sender || !decision) return;
+
+    try {
+      const result = await api("/api/personal/inbox-suite/screener", {
+        method: "POST",
+        body: JSON.stringify({ sender, decision }),
+      });
+      setInboxSuiteFromResponse(result);
+      renderPersonal();
+      notify(`Sender ${decision === "allow" ? "allowed" : "blocked"} from privacy monitor.`);
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxUnsubscriberList")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action='inbox-manual-action']");
+    if (!button) return;
+    const action = String(button.dataset.inboxAction || "").trim();
+    const sender = String(button.dataset.sender || "").trim();
+    const itemId = String(button.dataset.itemId || "").trim();
+    if (!action) return;
+
+    try {
+      await runInboxAction({
+        action,
+        sender,
+        itemIds: itemId ? [itemId] : [],
+        note: "Manual unsubscriber action",
+      });
+      notify(`Action queued: ${action}.`);
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxReadLaterList")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action='inbox-manual-action']");
+    if (!button) return;
+    const action = String(button.dataset.inboxAction || "").trim();
+    const itemId = String(button.dataset.itemId || "").trim();
+    if (!action || !itemId) return;
+    try {
+      await runInboxAction({
+        action,
+        itemIds: [itemId],
+        note: "Read-later queue action",
+      });
+      notify(`Action queued: ${action}.`);
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("inboxRuleList")?.addEventListener("click", async (event) => {
+    const toggleButton = event.target.closest("button[data-action='toggle-inbox-rule']");
+    if (toggleButton) {
+      const ruleId = String(toggleButton.dataset.ruleId || "").trim();
+      const nextEnabled = toggleButton.dataset.nextEnabled === "1";
+      if (!ruleId) return;
+      try {
+        const result = await api(`/api/personal/inbox-suite/rules/${encodeURIComponent(ruleId)}/toggle`, {
+          method: "PUT",
+          body: JSON.stringify({ enabled: nextEnabled }),
+        });
+        setInboxSuiteFromResponse(result);
+        renderPersonal();
+        notify(`Rule ${nextEnabled ? "enabled" : "disabled"}.`);
+      } catch (error) {
+        notify(error.message, "error");
+      }
+      return;
+    }
+
+    const deleteButton = event.target.closest("button[data-action='delete-inbox-rule']");
+    if (!deleteButton) return;
+    const ruleId = String(deleteButton.dataset.ruleId || "").trim();
+    if (!ruleId) return;
+    try {
+      const result = await api(`/api/personal/inbox-suite/rules/${encodeURIComponent(ruleId)}`, {
+        method: "DELETE",
+      });
+      setInboxSuiteFromResponse(result);
+      renderPersonal();
+      notify("Rule deleted.");
     } catch (error) {
       notify(error.message, "error");
     }
@@ -5959,6 +6344,17 @@ function renderControls() {
 
 function renderSubscriptionControls() {
   const entitlements = getEntitlements();
+  const isPublicBuild = Boolean(entitlements?.isPublicBuild);
+  document.body.dataset.buildType = String(entitlements?.buildType || "unknown");
+  document.querySelectorAll("[data-public-build-only]").forEach((node) => {
+    node.classList.toggle("build-hidden", !isPublicBuild);
+  });
+
+  if (!isPublicBuild) {
+    setSubscriptionModalOpen(false);
+    return;
+  }
+
   const planSelect = el("planSelect");
   const plans = Array.isArray(entitlements?.purchase?.plans) ? entitlements.purchase.plans : [];
   const activePlan = String(entitlements?.plan || state.overview?.settings?.subscription?.plan || "free");
@@ -6476,12 +6872,149 @@ function renderEliteTeamControls() {
     : `<div class="list-item"><p>No elite specialists loaded.</p></div>`;
 }
 
+function getInboxSuite() {
+  return state.personalHub?.inboxSuite || null;
+}
+
+function renderInboxSuite() {
+  const suite = getInboxSuite();
+  const statsNode = el("inboxSuiteStats");
+  const screenerNode = el("inboxScreenerList");
+  const unsubNode = el("inboxUnsubscriberList");
+  const rulesNode = el("inboxRuleList");
+  const privacyNode = el("inboxPrivacyList");
+  const readLaterNode = el("inboxReadLaterList");
+
+  if (!suite) {
+    if (statsNode) statsNode.textContent = "Run Personal Hub sync to load inbox suite.";
+    if (screenerNode) screenerNode.innerHTML = `<div class="list-item"><p>No screener data.</p></div>`;
+    if (unsubNode) unsubNode.innerHTML = `<div class="list-item"><p>No unsubscriber data.</p></div>`;
+    if (rulesNode) rulesNode.innerHTML = `<div class="list-item"><p>No rules loaded.</p></div>`;
+    if (privacyNode) privacyNode.innerHTML = `<div class="list-item"><p>No privacy alerts.</p></div>`;
+    if (readLaterNode) readLaterNode.innerHTML = `<div class="list-item"><p>No read-later items.</p></div>`;
+    return;
+  }
+
+  if (statsNode) {
+    const stats = suite.stats || {};
+    statsNode.textContent = `Inbox: ${stats.totalMessages || 0} • Screener: ${stats.screenerCount || 0} • Unsubscriber: ${stats.unsubscribeCount || 0} • Rules: ${stats.rulesEnabled || 0} • Privacy alerts: ${stats.privacyAlertCount || 0}`;
+  }
+
+  if (screenerNode) {
+    const rows = suite.screenerQueue || [];
+    screenerNode.innerHTML = rows.length
+      ? rows
+          .slice(0, 8)
+          .map(
+            (row) => `
+              <div class="list-item">
+                <h4>${safe(row.sender)}</h4>
+                <p>${safe(row.subject)} • importance ${safe(String(row.importance || 0))}</p>
+                <div class="connector-actions">
+                  <button class="btn btn-small" type="button" data-action="inbox-screener" data-decision="allow" data-sender="${safe(row.sender)}">Allow</button>
+                  <button class="btn btn-small btn-accent" type="button" data-action="inbox-screener" data-decision="block" data-sender="${safe(row.sender)}">Block</button>
+                </div>
+              </div>
+            `,
+          )
+          .join("")
+      : `<div class="list-item"><p>No pending senders.</p></div>`;
+  }
+
+  if (unsubNode) {
+    const rows = suite.unsubscribeCandidates || [];
+    unsubNode.innerHTML = rows.length
+      ? rows
+          .slice(0, 10)
+          .map(
+            (row) => `
+              <div class="list-item">
+                <h4>${safe(row.subject)}</h4>
+                <p>${safe(row.sender)}</p>
+                <div class="connector-actions">
+                  <button class="btn btn-small" type="button" data-action="inbox-manual-action" data-inbox-action="unsubscribe" data-sender="${safe(row.sender)}" data-item-id="${safe(row.id)}">Unsubscribe</button>
+                  <button class="btn btn-small" type="button" data-action="inbox-manual-action" data-inbox-action="read_later" data-item-id="${safe(row.id)}">Read Later</button>
+                  <button class="btn btn-small btn-accent" type="button" data-action="inbox-manual-action" data-inbox-action="trash" data-item-id="${safe(row.id)}">Trash</button>
+                </div>
+              </div>
+            `,
+          )
+          .join("")
+      : `<div class="list-item"><p>No unsubscribe candidates.</p></div>`;
+  }
+
+  if (rulesNode) {
+    const rows = suite.rules || [];
+    rulesNode.innerHTML = rows.length
+      ? rows
+          .map(
+            (rule) => `
+              <div class="list-item">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+                  <h4>${safe(rule.name)}</h4>
+                  <span class="badge ${rule.enabled ? "connected" : "needs_config"}">${rule.enabled ? "enabled" : "disabled"}</span>
+                </div>
+                <p>Action: ${safe(rule.action)} • Tag: ${safe(rule.matcher?.tag || "any")} • Age: ${safe(String(rule.matcher?.olderThanDays || 0))}d</p>
+                <div class="connector-actions">
+                  <button class="btn btn-small" type="button" data-action="toggle-inbox-rule" data-rule-id="${safe(rule.id)}" data-next-enabled="${rule.enabled ? "0" : "1"}">${rule.enabled ? "Disable" : "Enable"}</button>
+                  <button class="btn btn-small btn-accent" type="button" data-action="delete-inbox-rule" data-rule-id="${safe(rule.id)}">Delete</button>
+                </div>
+              </div>
+            `,
+          )
+          .join("")
+      : `<div class="list-item"><p>No auto-clean rules configured.</p></div>`;
+  }
+
+  if (privacyNode) {
+    const rows = suite.privacyAlerts || [];
+    privacyNode.innerHTML = rows.length
+      ? rows
+          .slice(0, 10)
+          .map(
+            (row) => `
+              <div class="list-item">
+                <h4>${safe(row.subject)}</h4>
+                <p>${safe(row.sender)} • ${safe((row.riskFlags || []).join(", "))}</p>
+                <div class="connector-actions">
+                  <button class="btn btn-small btn-accent" type="button" data-action="inbox-screener" data-decision="block" data-sender="${safe(row.sender)}">Block Sender</button>
+                </div>
+              </div>
+            `,
+          )
+          .join("")
+      : `<div class="list-item"><p>No privacy alerts right now.</p></div>`;
+  }
+
+  if (readLaterNode) {
+    const rows = suite.readLaterQueue || [];
+    readLaterNode.innerHTML = rows.length
+      ? rows
+          .slice(0, 10)
+          .map(
+            (row) => `
+              <div class="list-item">
+                <h4>${safe(row.subject)}</h4>
+                <p>${safe(row.sender)} • queued for later</p>
+                <div class="connector-actions">
+                  <button class="btn btn-small" type="button" data-action="inbox-manual-action" data-inbox-action="archive" data-item-id="${safe(row.id)}">Archive</button>
+                  <button class="btn btn-small btn-accent" type="button" data-action="inbox-manual-action" data-inbox-action="trash" data-item-id="${safe(row.id)}">Trash</button>
+                </div>
+              </div>
+            `,
+          )
+          .join("")
+      : `<div class="list-item"><p>Read-later queue is empty.</p></div>`;
+  }
+}
+
 function renderPersonal() {
   const hub = state.personalHub;
   if (!hub) {
     setText("personalMoodScore", "--");
     setText("personalProductivityScore", "--");
     setText("personalApproach", "Personal hub unavailable. Sync to load.");
+    renderInboxSuite();
     return;
   }
 
@@ -6556,6 +7089,7 @@ function renderPersonal() {
     })),
     "No email candidates. Connect email feed or webhook email events.",
   );
+  renderInboxSuite();
 
   renderSimpleList(
     "personalNewsList",

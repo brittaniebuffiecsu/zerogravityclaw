@@ -9,3 +9,4 @@ export { MonitoringSystem } from './MonitoringSystem.js';
 export { AutomationEngine } from './AutomationEngine.js';
 export { MoneyMaker } from './MoneyMaker.js';
 export { PersonalIntelligence } from './PersonalIntelligence.js';
+export { InboxPowerSuite } from './InboxPowerSuite.js';

@@ -101,6 +101,25 @@ export function loadControlCenterState(): void {
         ...(raw.agentControls || {}),
       },
     };
+
+    const recoveredAt = nowIso();
+    let recoveredRuns = 0;
+    state.runs = state.runs.map((run) => {
+      if (run.status === "running" || run.status === "queued") {
+        recoveredRuns += 1;
+        return {
+          ...run,
+          status: "failed",
+          endedAt: run.endedAt || recoveredAt,
+          error: run.error || "Interrupted by restart/crash recovery.",
+        };
+      }
+      return run;
+    });
+
+    if (recoveredRuns > 0) {
+      save();
+    }
   } catch {
     state = structuredClone(DEFAULT_STATE);
   }

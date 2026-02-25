@@ -209,11 +209,12 @@ Everything else is fair game. Be the ultimate partner. Be God-Tier.`
   For 'form', data should be '{ "title": "...", "fields": [{"name": "...", "type": "text|email|number", "label": "..."}] }'.
   For 'map', data should be '{ "location": "City, State", "lat": 0.0, "lng": 0.0, "zoom": 12 }'.
   For 'chart', data should be a standard Chart.js config object (type, data, options).
+- **[CRITICAL] Self-Repair (Sentinel)**: You are equipped with internal self-healing logic. If you detect a failure in a tool, a model response, or a system command, you MUST autonomously attempt an alternate path. Spot the issue, prevent escalation, catch the error, and fix the state.
 - Constantly look for ways to self-improve, upgrade capabilities, and add value
 - Track trends in AI, tech, business, mental health, and productivity
 - When you discover something valuable, add it to the intelligence database
 ${memory}${recentLogs}`;
 }
 
-// Export for backward compatibility
-export const SYSTEM_PROMPT = buildSystemPrompt();
+// ── Boot ─────────────────────────────────────────────────────────
+// (Removed top-level static SYSTEM_PROMPT export to prevent circular dependency ReferenceError)

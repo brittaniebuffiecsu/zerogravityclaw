@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Space+Mono:wght@400;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
@@ -257,6 +257,41 @@
               <button class="btn btn-accent" type="submit">Add Task</button>
             </form>
 
+            <div class="stack-gap">
+              <div class="inline-controls" style="flex-wrap:wrap;gap:8px;">
+                <input
+                  id="notesImportFolderInput"
+                  class="input slim"
+                  type="text"
+                  placeholder="Apple Notes folder (optional)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <input
+                  id="notesImportQueryInput"
+                  class="input slim"
+                  type="text"
+                  placeholder="Note title filter (optional)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <label class="toggle-item" style="display:flex;align-items:center;gap:6px;">
+                  <input type="checkbox" id="notesImportAutoRunInput" />
+                  Auto-run imported tasks
+                </label>
+                <button class="btn btn-small" id="importAppleNotesTasksBtn" type="button">Import Apple Notes</button>
+              </div>
+              <textarea
+                id="notesImportTextInput"
+                class="input life-textarea-sm"
+                placeholder="Paste your iPhone Notes checklist/to-do list here (works even when iCloud sync is off)."
+              ></textarea>
+              <div class="inline-controls" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <p class="muted">No iCloud sync? On iPhone Notes, open Share -> Copy, then paste here and import.</p>
+                <button class="btn btn-accent btn-small" id="importPastedNotesTasksBtn" type="button">Import Pasted List</button>
+              </div>
+            </div>
+
             <div class="kanban planner-board" id="taskBoard">
               <div class="kanban-col">
                 <h3>To Do</h3>
@@ -397,44 +432,66 @@
             </article>
           </div>
 
-          <div class="card-row two-up controls-row controls-row-plans">
-            <article class="card controls-plans">
+          <div class="card-row controls-row controls-row-subscription-launch" data-public-build-only>
+            <article class="card controls-subscription-launch">
               <div class="card-head">
-                <h2>Plans & Access</h2>
-                <span class="badge" id="currentPlanBadge">Plan --</span>
+                <h2>Subscription & Billing</h2>
               </div>
-              <p class="muted" id="planSummaryText">Select a plan to configure access and unlock advanced capabilities.</p>
+              <p class="muted">Manage plans and billing inside a dedicated subscription center.</p>
               <div class="plan-toolbar">
-                <select id="planSelect" class="input slim"></select>
-                <button class="btn btn-accent" id="setPlanBtn" type="button">Switch Plan</button>
-                <button class="btn btn-ghost" id="toggleAppStoreModeBtn" type="button">App Store Safe: --</button>
+                <button class="btn btn-accent" id="openSubscriptionModalBtn" type="button">Open Subscription Center</button>
               </div>
-              <div class="plan-grid" id="planCatalogList"></div>
             </article>
+          </div>
 
-            <article class="card controls-godmode">
-              <div class="card-head">
-                <h2>Godmode + Locked Features</h2>
-                <span class="badge needs_config" id="appStoreModeBadge">Mode --</span>
+          <div class="modal-shell" id="subscriptionModal" hidden data-public-build-only>
+            <div class="modal-backdrop" id="subscriptionModalBackdrop"></div>
+            <section class="modal-panel">
+              <div class="card-head card-head-compact">
+                <h2>Subscription Center</h2>
+                <button class="btn btn-ghost btn-small" id="closeSubscriptionModalBtn" type="button">Close</button>
               </div>
-              <p class="muted">Use direct purchase/download for full local-power workflows. Locked items stay visible for transparent upgrade paths.</p>
-              <div class="plan-toolbar">
-                <input
-                  id="godmodeKeyInput"
-                  class="input"
-                  type="text"
-                  placeholder="ZERO-GOD-XXXX-XXXX"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-                <button class="btn btn-accent" id="activateGodmodeBtn" type="button">Activate Key</button>
+
+              <div class="card-row two-up controls-row controls-row-plans">
+                <article class="card controls-plans">
+                  <div class="card-head">
+                    <h2>Plans & Access</h2>
+                    <span class="badge" id="currentPlanBadge">Plan --</span>
+                  </div>
+                  <p class="muted" id="planSummaryText">Select a plan to configure access and unlock advanced capabilities.</p>
+                  <div class="plan-toolbar">
+                    <select id="planSelect" class="input slim"></select>
+                    <button class="btn btn-accent" id="setPlanBtn" type="button">Switch Plan</button>
+                    <button class="btn btn-ghost" id="toggleAppStoreModeBtn" type="button">App Store Safe: --</button>
+                  </div>
+                  <div class="plan-grid" id="planCatalogList"></div>
+                </article>
+
+                <article class="card controls-godmode">
+                  <div class="card-head">
+                    <h2>Godmode + Locked Features</h2>
+                    <span class="badge needs_config" id="appStoreModeBadge">Mode --</span>
+                  </div>
+                  <p class="muted">Use direct purchase/download for full local-power workflows. Locked items stay visible for transparent upgrade paths.</p>
+                  <div class="plan-toolbar">
+                    <input
+                      id="godmodeKeyInput"
+                      class="input"
+                      type="text"
+                      placeholder="ZERO-GOD-XXXX-XXXX"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                    <button class="btn btn-accent" id="activateGodmodeBtn" type="button">Activate Key</button>
+                  </div>
+                  <div class="plan-toolbar">
+                    <button class="btn btn-ghost" id="godmodePurchaseBtn" type="button">Buy Godmode</button>
+                    <button class="btn btn-ghost" id="godmodeDownloadBtn" type="button">Download Godmode Build</button>
+                  </div>
+                  <div class="list" id="lockedFeatureList"></div>
+                </article>
               </div>
-              <div class="plan-toolbar">
-                <button class="btn btn-ghost" id="godmodePurchaseBtn" type="button">Buy Godmode</button>
-                <button class="btn btn-ghost" id="godmodeDownloadBtn" type="button">Download Godmode Build</button>
-              </div>
-              <div class="list" id="lockedFeatureList"></div>
-            </article>
+            </section>
           </div>
 
           <div class="card-row two-up controls-row controls-row-persona">
@@ -974,6 +1031,55 @@
             <article class="card personal-email">
               <div class="card-head"><h2>Email Review Queue</h2></div>
               <div class="list" id="personalEmailList"></div>
+            </article>
+          </div>
+
+          <div class="card-row two-up personal-row personal-row-inbox-premium">
+            <article class="card personal-inbox-suite">
+              <div class="card-head">
+                <h2>Inbox Premium Suite</h2>
+                <button class="btn btn-ghost btn-small" id="syncInboxSuiteBtn">Sync Inbox Suite</button>
+              </div>
+              <p class="muted" id="inboxSuiteStats">Waiting for inbox intelligence.</p>
+              <div class="connector-actions">
+                <button class="btn btn-small" id="inboxQuickUnsubscribeBtn" type="button">Unsubscribe Top 3</button>
+                <button class="btn btn-small btn-accent" id="inboxQuickArchiveBtn" type="button">Archive Newsletters</button>
+              </div>
+              <div class="card-head" style="margin-top: 10px;"><h2>Screener</h2></div>
+              <div class="list" id="inboxScreenerList"></div>
+              <div class="card-head" style="margin-top: 10px;"><h2>Unsubscriber</h2></div>
+              <div class="list" id="inboxUnsubscriberList"></div>
+            </article>
+
+            <article class="card personal-inbox-rules">
+              <div class="card-head"><h2>Auto Clean + Privacy</h2></div>
+              <form class="stack-gap" id="inboxRuleForm">
+                <input id="inboxRuleNameInput" class="input" type="text" placeholder="Rule name (example: Trash old promos)" />
+                <input id="inboxRuleSubjectInput" class="input" type="text" placeholder="Subject contains (optional)" />
+                <input id="inboxRuleSenderInput" class="input" type="text" placeholder="Sender/domain contains (optional)" />
+                <div class="inline-controls">
+                  <select id="inboxRuleTagSelect" class="input">
+                    <option value="">Any tag</option>
+                    <option value="newsletter">Newsletter</option>
+                    <option value="social">Social</option>
+                    <option value="finance">Finance</option>
+                    <option value="shopping">Shopping</option>
+                    <option value="primary">Primary</option>
+                  </select>
+                  <input id="inboxRuleAgeInput" class="input" type="number" min="0" step="1" value="14" />
+                  <select id="inboxRuleActionSelect" class="input">
+                    <option value="archive">Archive</option>
+                    <option value="trash">Trash</option>
+                    <option value="read_later">Read Later</option>
+                  </select>
+                </div>
+                <button class="btn btn-accent" type="submit">Add Auto Rule</button>
+              </form>
+              <div class="list" id="inboxRuleList"></div>
+              <div class="card-head" style="margin-top: 10px;"><h2>Privacy Monitor</h2></div>
+              <div class="list" id="inboxPrivacyList"></div>
+              <div class="card-head" style="margin-top: 10px;"><h2>Read Later Queue</h2></div>
+              <div class="list" id="inboxReadLaterList"></div>
             </article>
           </div>
 

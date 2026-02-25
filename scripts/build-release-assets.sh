@@ -40,118 +40,92 @@ done
 cp -f "${PERSONAL_ZIP}" "${RELEASES_DIR}/"
 cp -f "${PUBLIC_ZIP}" "${RELEASES_DIR}/"
 
+# ... exists in original script until line 41
+
+mkdir -p "${RELEASES_DIR}/internal"
+mkdir -p "${RELEASES_DIR}/public"
+
+cp -f "${PERSONAL_ZIP}" "${RELEASES_DIR}/internal/"
+cp -f "${PUBLIC_ZIP}" "${RELEASES_DIR}/public/"
+
 echo "[3/4] Generating checksums..."
 (
-  cd "${RELEASES_DIR}"
-  /usr/bin/shasum -a 256 ZeroGravityClaw-Personal-macOS.zip ZeroGravityClaw-Public-macOS.zip > checksums.txt
+  cd "${RELEASES_DIR}/internal"
+  /usr/bin/shasum -a 256 ZeroGravityClaw-Personal-macOS.zip > checksums.txt
+)
+(
+  cd "${RELEASES_DIR}/public"
+  /usr/bin/shasum -a 256 ZeroGravityClaw-Public-macOS.zip > checksums.txt
 )
 
-PERSONAL_SHA="$(grep 'ZeroGravityClaw-Personal-macOS.zip' "${RELEASES_DIR}/checksums.txt" | awk '{print $1}')"
-PUBLIC_SHA="$(grep 'ZeroGravityClaw-Public-macOS.zip' "${RELEASES_DIR}/checksums.txt" | awk '{print $1}')"
-
+# Generating release-manifest.json in the root for metadata
 cat > "${RELEASES_DIR}/release-manifest.json" <<JSON
 {
   "generatedAt": "${DATE_UTC}",
-  "artifacts": [
-    {
-      "channel": "personal",
-      "file": "ZeroGravityClaw-Personal-macOS.zip",
-      "sha256": "${PERSONAL_SHA}"
-    },
-    {
-      "channel": "public",
-      "file": "ZeroGravityClaw-Public-macOS.zip",
-      "sha256": "${PUBLIC_SHA}"
-    }
-  ]
+  "internal": {
+    "file": "internal/ZeroGravityClaw-Personal-macOS.zip",
+    "sha256": "$(grep 'ZeroGravityClaw-Personal-macOS.zip' "${RELEASES_DIR}/internal/checksums.txt" | awk '{print $1}')"
+  },
+  "public": {
+    "file": "public/ZeroGravityClaw-Public-macOS.zip",
+    "sha256": "$(grep 'ZeroGravityClaw-Public-macOS.zip' "${RELEASES_DIR}/public/checksums.txt" | awk '{print $1}')"
+  }
 }
 JSON
 
+# Create Internal Download Page
+cat > "${RELEASES_DIR}/internal/index.html" <<'HTML'
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZGC Internal Download</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; font-family: Inter, sans-serif; background: #090a12; color: #f5f7ff; display: grid; place-items: center; min-height: 100vh; }
+      .shell { width: min(440px, 92vw); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 40px; text-align: center; }
+      .btn { display: inline-block; margin-top: 20px; text-decoration: none; color: #000; background: #fff; border-radius: 12px; padding: 14px 24px; font-weight: 700; }
+      h1 { font-weight: 800; letter-spacing: -0.02em; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <h1>Personal Build</h1>
+      <p>God Mode enabled. Direct distribution only.</p>
+      <a class="btn" href="./ZeroGravityClaw-Personal-macOS.zip" download>Download .zip</a>
+    </div>
+  </body>
+</html>
+HTML
+
+# Create Public Download Page in the root
 cat > "${RELEASES_DIR}/index.html" <<'HTML'
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ZeroGravityClaw Downloads</title>
+    <title>ZeroGravityClaw Public Release</title>
     <style>
       :root { color-scheme: dark; }
-      body {
-        margin: 0;
-        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: radial-gradient(circle at top, #2a1140, #090a12 55%);
-        color: #f5f7ff;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-      }
-      .shell {
-        width: min(840px, 92vw);
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 18px;
-        padding: 24px;
-        backdrop-filter: blur(14px);
-      }
-      h1 { margin: 0 0 10px; font-size: 1.6rem; }
-      p { color: #c3c8df; }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-        gap: 12px;
-        margin-top: 18px;
-      }
-      .card {
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 14px;
-        padding: 16px;
-        background: rgba(6, 8, 16, 0.5);
-      }
-      .btn {
-        display: inline-block;
-        margin-top: 10px;
-        text-decoration: none;
-        color: #fff;
-        background: linear-gradient(135deg, #d44df0, #f3a646);
-        border-radius: 10px;
-        padding: 10px 14px;
-        font-weight: 600;
-      }
-      code {
-        display: block;
-        margin-top: 8px;
-        font-size: 0.75rem;
-        color: #9fa8d0;
-        overflow-wrap: anywhere;
-      }
+      body { margin: 0; font-family: Inter, sans-serif; background: radial-gradient(circle at top, #2a1140, #090a12 60%); color: #f5f7ff; display: grid; place-items: center; min-height: 100vh; }
+      .shell { width: min(600px, 92vw); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; padding: 48px; text-align: center; backdrop-filter: blur(20px); }
+      .btn { display: inline-block; margin-top: 24px; text-decoration: none; color: #fff; background: linear-gradient(135deg, #d44df0, #f3a646); border-radius: 14px; padding: 16px 32px; font-weight: 800; box-shadow: 0 10px 20px rgba(0,0,0,0.3); }
+      h1 { font-size: 2.4rem; font-weight: 900; }
+      p { color: #a0a8d0; line-height: 1.6; }
     </style>
   </head>
   <body>
-    <main class="shell">
-      <h1>ZeroGravityClaw Downloads</h1>
-      <p>
-        Pick your distribution channel. "Personal" is your private build. "Public" is your store-style build candidate.
-      </p>
-
-      <section class="grid">
-        <article class="card">
-          <h2>Personal Build</h2>
-          <p>Private direct-download release for your own usage and trusted users.</p>
-          <a class="btn" href="./ZeroGravityClaw-Personal-macOS.zip" download>Download Personal (.zip)</a>
-          <code>SHA256: see checksums.txt</code>
-        </article>
-
-        <article class="card">
-          <h2>Public Build</h2>
-          <p>Pre-App-Store candidate for broad distribution and external testing.</p>
-          <a class="btn" href="./ZeroGravityClaw-Public-macOS.zip" download>Download Public (.zip)</a>
-          <code>SHA256: see checksums.txt</code>
-        </article>
-      </section>
-    </main>
+    <div class="shell">
+      <h1>ZGC Public Beta</h1>
+      <p>Experience the next generation of AI operations. This build is the official App Store release candidate.</p>
+      <a class="btn" href="./public/ZeroGravityClaw-Public-macOS.zip" download>Get ZeroGravityClaw</a>
+    </div>
   </body>
 </html>
 HTML
 
-echo "[4/4] Release assets ready: ${RELEASES_DIR}"
-echo "Open ${RELEASES_DIR}/index.html locally or upload this folder to free static hosting."
+echo "[4/4] Multi-tier release assets ready: ${RELEASES_DIR}"
+echo "Public entry: ${RELEASES_DIR}/index.html"
+echo "Internal entry: ${RELEASES_DIR}/internal/index.html"

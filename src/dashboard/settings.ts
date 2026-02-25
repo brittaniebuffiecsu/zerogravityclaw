@@ -63,9 +63,17 @@ export interface ToolConfig {
   description: string;
 }
 
+export type ModelSwitchingMode =
+  | "ranked_reset_5"
+  | "adaptive_health"
+  | "latency_first"
+  | "cost_saver"
+  | "resilience_cycle";
+
 export interface OrchestrationSettings {
   adaptiveScaling: boolean;
   cloudPreference: "auto" | "cloud-first" | "balanced" | "local-first";
+  modelSwitchingMode: ModelSwitchingMode;
   minAgents: number;
   maxAgentsLocal: number;
   maxAgentsCloud: number;
@@ -160,6 +168,7 @@ const DEFAULT_SETTINGS: Settings = {
   orchestration: {
     adaptiveScaling: true,
     cloudPreference: "auto",
+    modelSwitchingMode: "ranked_reset_5",
     minAgents: 5,
     maxAgentsLocal: 8,
     maxAgentsCloud: 16,
@@ -184,6 +193,8 @@ const DEFAULT_SETTINGS: Settings = {
     { name: "list_directory", enabled: true, description: "List files in a directory" },
     { name: "run_command", enabled: true, description: "Execute shell commands" },
     { name: "save_memory", enabled: true, description: "Save facts to persistent memory" },
+    { name: "ai_landscape", enabled: true, description: "Ranked AI ecosystem intelligence and native replication plans" },
+    { name: "inbox_premium", enabled: true, description: "Premium inbox cleaner controls (screener, rules, unsubscribe, read later)" },
   ],
   automations: [],
   ideas: [
@@ -244,6 +255,39 @@ const DEFAULT_SETTINGS: Settings = {
   },
 };
 
+function mergeToolsWithDefaults(rawTools: unknown): ToolConfig[] {
+  const defaults = DEFAULT_SETTINGS.tools.map((tool) => ({ ...tool }));
+  if (!Array.isArray(rawTools)) return defaults;
+
+  const byName = new Map<string, ToolConfig>();
+  for (const tool of defaults) {
+    byName.set(tool.name, { ...tool });
+  }
+
+  for (const row of rawTools) {
+    if (!row || typeof row !== "object") continue;
+    const input = row as Partial<ToolConfig>;
+    const name = String(input.name || "").trim();
+    if (!name) continue;
+    const existing = byName.get(name);
+    if (existing) {
+      byName.set(name, {
+        ...existing,
+        enabled: typeof input.enabled === "boolean" ? input.enabled : existing.enabled,
+        description: String(input.description || existing.description || "").trim() || existing.description,
+      });
+      continue;
+    }
+    byName.set(name, {
+      name,
+      enabled: typeof input.enabled === "boolean" ? input.enabled : true,
+      description: String(input.description || "").trim() || "Custom tool",
+    });
+  }
+
+  return Array.from(byName.values());
+}
+
 let settings: Settings = structuredClone(DEFAULT_SETTINGS);
 
 /** Load settings from disk */
@@ -269,6 +313,7 @@ export function loadSettings(): void {
         orchestration: { ...DEFAULT_SETTINGS.orchestration, ...(raw.orchestration || {}) },
         subscription: { ...DEFAULT_SETTINGS.subscription, ...(raw.subscription || {}) },
         apiKeys: { ...DEFAULT_SETTINGS.apiKeys, ...(raw.apiKeys || {}) },
+        tools: mergeToolsWithDefaults(raw.tools),
       };
     } catch {
       settings = structuredClone(DEFAULT_SETTINGS);

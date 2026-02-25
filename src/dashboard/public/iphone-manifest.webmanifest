@@ -1,0 +1,19 @@
+{
+  "name": "ZGC iPhone Command",
+  "short_name": "ZGC",
+  "description": "Mobile command dashboard for ZeroGravityClaw.",
+  "start_url": "/iphone.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#09070d",
+  "theme_color": "#09070d",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

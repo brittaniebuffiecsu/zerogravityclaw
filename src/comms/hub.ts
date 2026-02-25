@@ -55,10 +55,15 @@ export class CommunicationHub {
       });
     } catch (error) {
       console.error(`💥 Hub error processing message from ${message.channelId}:`, error);
+      const raw = String((error as any)?.message || error || "");
+      const quotaError = /rate[_\s-]?limit|tokens per day|TPD|quota/i.test(raw);
+      const fallbackMessage = quotaError
+        ? "⚠️ I’m rate-limited right now. I’m auto-switching to the strongest free fallback model and stabilizing. Please retry in about 1-2 minutes."
+        : "⚠️ I encountered an error processing your request. Please try again later.";
       await this.sendResponse({
         channelId: message.channelId,
         chatId: message.chatId,
-        content: "⚠️ I encountered an error processing your request. Please try again later.",
+        content: fallbackMessage,
       });
     }
   }

@@ -18,6 +18,9 @@ import {
   suggestEliteMembersForMessage,
 } from "./elite-agent-team.js";
 import { getControlCenterState } from "./dashboard/control-center.js";
+import { proposalRegistry } from "./proposals.js";
+import { snapshotManager } from "./safety/snapshot.js";
+import { getNextMostPowerfulFreeModel, getRouterPressure } from "./llm/router.js";
 import type { ChatCompletionMessageParam } from "./llm.js";
 
 function enforcePublicReleaseReview(userMessage: string, response: string): string {
@@ -55,15 +58,44 @@ function enforcePublicReleaseReview(userMessage: string, response: string): stri
  * Automatically decides between solo and multi-agent mode.
  * Returns the final text response.
  */
-export async function runAgent(userMessage: string, systemInstruction?: string): Promise<string> {
+export async function runAgent(userMessage: string, systemInstruction?: string, proposalId?: string): Promise<string> {
   // Step 0: Check if global agent is paused
   const controls = getControlCenterState().agentControls;
   if (controls.isPaused) {
     return "⏸️ ZGC is currently paused. Please resume via dashboard or /resume to continue.";
   }
 
+  const routerPressure = getRouterPressure();
+  const freeFallbackAvailable = getNextMostPowerfulFreeModel(config.model, { avoidCurrentProvider: true }) || getNextMostPowerfulFreeModel(config.model);
+  if (routerPressure.rateLimitEmergency) {
+    const waitSeconds = Math.max(15, Math.ceil(routerPressure.suggestedPauseMs / 1000));
+    logActivity("system", "internal", "Router pressure guard activated; skipping heavy agent execution.", {
+      reason: routerPressure.reason,
+      cooldownModels: routerPressure.cooldownModels,
+      waitSeconds,
+      freeFallbackAvailable: freeFallbackAvailable || "",
+    });
+    if (!freeFallbackAvailable) {
+      return (
+        `⚠️ ZGC entered conservation mode to prevent crash loops while providers are rate-limited.\n\n` +
+        `No alternate free model is currently available. Please retry in ~${waitSeconds}s.`
+      );
+    }
+  }
+
   // Step 1: Ask the Coordinator if this needs multi-agent
-  const decision = await analyzeTask(userMessage);
+  let decision: Awaited<ReturnType<typeof analyzeTask>>;
+  if (routerPressure.rateLimitEmergency) {
+    decision = { mode: "solo", reasoning: "Router pressure active; forcing solo execution.", subtasks: [] };
+  } else {
+    try {
+      decision = await analyzeTask(userMessage);
+    } catch (error: any) {
+      const message = String(error?.message || error || "unknown error");
+      logActivity("error", "internal", `Coordinator analysis failed; falling back to solo mode: ${message.slice(0, 200)}`);
+      decision = { mode: "solo", reasoning: "Coordinator analysis failed; fallback to solo mode.", subtasks: [] };
+    }
+  }
   const forceCollective = requiresCollectiveWorkflow(userMessage);
   
   // Step 1.5: Check if subagents are paused
@@ -74,7 +106,7 @@ export async function runAgent(userMessage: string, systemInstruction?: string):
   const specialistHints = suggestEliteMembersForMessage(userMessage, 2);
   const leadSpecialist = specialistHints[0];
 
-  if (!controls.subagentsPaused && ((decision.mode === "multi" && decision.subtasks.length > 0) || forceCollective)) {
+  if (!routerPressure.rateLimitEmergency && !controls.subagentsPaused && ((decision.mode === "multi" && decision.subtasks.length > 0) || forceCollective)) {
     // Complex task → delegate to multi-agent pipeline
     logActivity("system", "internal", `Multi-agent mode activated (${decision.subtasks.length} subtasks)`);
     const multiResult = await runMultiAgent(userMessage, decision);
@@ -87,7 +119,7 @@ export async function runAgent(userMessage: string, systemInstruction?: string):
   const combinedInstruction = [systemInstruction, specialistInstruction].filter(Boolean).join("\n\n");
 
   // Simple task → solo agent loop (existing behavior)
-  const result = await runSoloAgent(userMessage, combinedInstruction || undefined);
+  const result = await runSoloAgent(userMessage, combinedInstruction || undefined, proposalId);
   if (leadSpecialist) {
     recordEliteAgentRun(leadSpecialist.name);
     recordEliteAgentLearning(leadSpecialist.name, [
@@ -102,7 +134,7 @@ export async function runAgent(userMessage: string, systemInstruction?: string):
  * Solo agent loop with self-correction and context compression.
  * LLM → tool calls → results → (self-correct if error) → LLM → … → final text.
  */
-export async function runSoloAgent(userMessage: string, systemInstruction?: string): Promise<string> {
+export async function runSoloAgent(userMessage: string, systemInstruction?: string, proposalId?: string): Promise<string> {
   const controls = getControlCenterState().agentControls;
   if (controls.isPaused) {
     return "⏸️ Agent loop is currently paused.";
@@ -126,26 +158,11 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
     // Compress older messages if context is getting too large
     const compressedMessages = await summarizeOlderMessages(messages);
 
-    let response;
-    let attempts = 0;
-    while (attempts < 3) {
-      try {
-        response = await chat({
-          messages: compressedMessages,
-          tools: toolDefinitions,
-          systemPrompt: systemInstruction,
-        });
-        break;
-      } catch (err: any) {
-        attempts++;
-        if (err.status === 429 && attempts < 3) {
-          console.warn(`  ⏳ Rate limit hit (429), retrying attempt ${attempts}/3 in 2s…`);
-          await new Promise(r => setTimeout(r, 2000 * attempts));
-        } else {
-          throw err;
-        }
-      }
-    }
+    const response = await chat({
+      messages: compressedMessages,
+      tools: toolDefinitions,
+      systemPrompt: systemInstruction,
+    });
 
     if (!response) throw new Error("Failed to get response after retries.");
 
@@ -183,7 +200,7 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
         // If argument parsing fails, pass empty object
       }
 
-      const result = await executeTool(name, args);
+      const result = await executeTool(name, args, proposalId);
       console.log(`  📋 ${name} → ${result.slice(0, 100)}${result.length > 100 ? "…" : ""}`);
 
       logActivity("tool_call", "internal", `${name}(${argsStr ?? "{}"})`, { tool: name });
@@ -289,8 +306,25 @@ Your intelligence scraper just found new AI tools, OpenClaw tweaks, or free host
 
   // Provide a dummy user message to kick off the loop, the system prompt does the heavy lifting
   try {
-    await runAgent("Initiate autonomous CSV intelligence review and self-improvement sequence.", instruction);
+    const proposal = proposalRegistry.propose({
+      type: "self_improvement",
+      category: "code",
+      description: "Autonomous Self-Improvement Cycle: Reviewing intelligence and updating skills.",
+      impact: "Potentially modifies src/ directory to add new capabilities or tools.",
+      action: {
+        type: "callback",
+        target: "runAgent",
+        params: { 
+          message: "Initiate autonomous CSV intelligence review and self-improvement sequence.",
+          instruction 
+        }
+      }
+    });
+
+    // Note: The actual execution happens once the proposal is approved.
+    // For Trial Phase, the runAgent call within executeProposal will need to handle snapshots.
+    console.log(`🤖 [God Mode] Self-improvement proposal created: ${proposal.id}`);
   } catch (err) {
-    console.error("Autonomous self-improvement cycle failed:", err);
+    console.error("Autonomous self-improvement cycle failed to propose:", err);
   }
 }

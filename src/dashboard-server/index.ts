@@ -5,10 +5,12 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import {
   AgentOrchestrator, VoiceSynthesizer, MacIntegration, SkillsManager,
-  TaskManager, ModelRouter, MemoryManager, MonitoringSystem, AutomationEngine, MoneyMaker, PersonalIntelligence
+  TaskManager, ModelRouter, MemoryManager, MonitoringSystem, AutomationEngine, MoneyMaker, PersonalIntelligence, InboxPowerSuite
 } from './core/index.js';
 import { updateSettings, getSettings } from '../dashboard/settings.js';
 import { getFeatureLockReason, hasFeature, resolveEntitlements, validateGodModeKey, type FeatureKey } from '../subscription.js';
+import { hubChannel } from '../channels/hub.js';
+import { commsHub } from '../comms/hub.js';
 
 const DEFAULT_PORT = Number(process.env.PORT) || 3333;
 const DEFAULT_BASE_URL = process.env.DASHBOARD_PUBLIC_URL || `http://localhost:${DEFAULT_PORT}`;
@@ -54,9 +56,11 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
   const moneyMaker = new MoneyMaker();
   const skills = new SkillsManager();
   const personalHub = new PersonalIntelligence();
+  const inboxSuite = new InboxPowerSuite();
   const orchestrator = new AgentOrchestrator(memory, taskManager, modelRouter, monitoring, 80);
 
   monitoring.start();
+  commsHub.registerChannel(hubChannel);
 
   const buildSettingsPayload = () => {
     const settings = getSettings() as any;
@@ -77,13 +81,18 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
       const installedApps = await macIntegration.getInstalledApps();
       personalHub.updateInstalledApps(installedApps);
     } catch {}
-    return personalHub.sync(
+    const snapshot = await personalHub.sync(
       {
         tasks: taskManager.getAllTasks(),
         agents: orchestrator.getAllAgents()
       },
       baseUrl
     );
+    const inboxPremium = inboxSuite.syncFromEmails(snapshot.reviewEmails || []);
+    return {
+      ...snapshot,
+      inboxSuite: inboxPremium,
+    };
   };
 
   const buildDigestText = (snapshot: Awaited<ReturnType<typeof syncPersonalHub>>): string => {
@@ -241,6 +250,105 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
     }
   });
   app.get('/api/personal/connectors', (req, res) => res.json(personalHub.getConnectors()));
+  app.get('/api/personal/inbox-suite', (_req, res) => {
+    res.json(inboxSuite.getSnapshot());
+  });
+  app.post('/api/personal/inbox-suite/sync', async (req, res) => {
+    try {
+      const snapshot = await syncPersonalHub(resolveBaseUrl(req));
+      res.json((snapshot as any).inboxSuite || inboxSuite.getSnapshot());
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+  app.post('/api/personal/inbox-suite/rules', (req, res) => {
+    try {
+      const payload = asRecord(req.body);
+      const matcher = asRecord(payload.matcher);
+      const rule = inboxSuite.upsertRule({
+        id: asString(payload.id) || undefined,
+        name: asString(payload.name) || 'Inbox rule',
+        enabled: typeof payload.enabled === 'boolean' ? payload.enabled : undefined,
+        matcher: {
+          senderIncludes: asString(matcher.senderIncludes),
+          subjectIncludes: asString(matcher.subjectIncludes),
+          tag: asString(matcher.tag),
+          olderThanDays: Number(matcher.olderThanDays) || undefined,
+          minImportance: Number(matcher.minImportance) || undefined,
+        },
+        action: asString(payload.action) as any,
+        keepCount: Number(payload.keepCount) || undefined,
+      });
+      res.json({ ok: true, rule, snapshot: inboxSuite.getSnapshot() });
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    }
+  });
+  app.put('/api/personal/inbox-suite/rules/:id/toggle', (req, res) => {
+    const enabled = asBoolean(req.body?.enabled);
+    const rule = inboxSuite.toggleRule(req.params.id, enabled);
+    if (!rule) {
+      res.status(404).json({ error: 'Rule not found' });
+      return;
+    }
+    res.json({ ok: true, rule, snapshot: inboxSuite.getSnapshot() });
+  });
+  app.delete('/api/personal/inbox-suite/rules/:id', (req, res) => {
+    const deleted = inboxSuite.deleteRule(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Rule not found' });
+      return;
+    }
+    res.json({ ok: true, snapshot: inboxSuite.getSnapshot() });
+  });
+  app.post('/api/personal/inbox-suite/screener', (req, res) => {
+    const sender = asString(req.body?.sender);
+    const decision = asString(req.body?.decision);
+    if (!sender) {
+      res.status(400).json({ error: 'sender is required' });
+      return;
+    }
+    if (decision !== 'allow' && decision !== 'block') {
+      res.status(400).json({ error: "decision must be 'allow' or 'block'" });
+      return;
+    }
+    const profile = inboxSuite.resolveSenderDecision(sender, decision);
+    personalHub.triggerOutboundWebhooks('inbox_suite_screener', { sender, decision, profile });
+    res.json({ ok: true, profile, snapshot: inboxSuite.getSnapshot() });
+  });
+  app.post('/api/personal/inbox-suite/actions', (req, res) => {
+    const action = asString(req.body?.action);
+    const sender = asString(req.body?.sender);
+    const keepCount = Number(req.body?.keepCount) || undefined;
+    const note = asString(req.body?.note);
+    const itemIds = Array.isArray(req.body?.itemIds)
+      ? req.body.itemIds.map((id: unknown) => asString(id)).filter(Boolean)
+      : [];
+
+    if (!action) {
+      res.status(400).json({ error: 'action is required' });
+      return;
+    }
+
+    try {
+      const result = inboxSuite.applyManualAction({
+        action: action as any,
+        sender,
+        keepCount,
+        itemIds,
+        note,
+      });
+      personalHub.triggerOutboundWebhooks('inbox_suite_action', {
+        action,
+        sender,
+        keepCount,
+        itemIds: result.affectedIds,
+      });
+      res.json({ ok: true, result, snapshot: inboxSuite.getSnapshot() });
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    }
+  });
   app.post('/api/personal/connectors', (req, res) => {
     try {
       const payload = asRecord(req.body);
@@ -380,6 +488,7 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
 
   wss.on('connection', (ws: WebSocket) => {
     console.log('WebSocket client connected');
+    hubChannel.registerSocket(ws);
     const send = (type: string, data: unknown) => ws.send(JSON.stringify({ type, data }));
     const sendPersonalSnapshot = async (type: string = 'personal_hub') => {
       const snapshot = await syncPersonalHub(DEFAULT_BASE_URL);
@@ -647,6 +756,9 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
                 agent_name: orchestrator.getAgent(response.agentId)?.name,
                 message: response.response
               });
+              
+              // Also notify the unified Hub for multi-channel sync
+              hubChannel.handleIncoming(ws, asString(payload.message)).catch(() => {});
             } catch (error) { 
               console.warn('⚠️ Kimi chat router failed. Falling back to legacy Tiffanie agent...');
               const { runAgent } = await import('../agent.js');

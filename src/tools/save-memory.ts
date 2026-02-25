@@ -28,9 +28,9 @@ export const memoryToolDefinition: ChatCompletionTool = {
         },
         category: {
           type: "string",
-          enum: ["facts", "solutions", "fragments"],
+          enum: ["facts", "solutions", "fragments", "conversation"],
           description:
-            "Memory category. 'facts' = user preferences/info, 'solutions' = successful tool chains/approaches, 'fragments' = conversation snippets. Defaults to 'facts'.",
+            "Memory category. 'facts' = user preferences/info, 'solutions' = successful tool chains/approaches, 'fragments'/'conversation' = conversation snippets. Defaults to 'facts'.",
         },
       },
       required: ["action"],
@@ -38,10 +38,17 @@ export const memoryToolDefinition: ChatCompletionTool = {
   },
 };
 
+function normalizeMemoryCategory(value: unknown): MemoryCategory {
+  const raw = String(value || "").trim().toLowerCase();
+  if (raw === "solutions") return "solutions";
+  if (raw === "fragments" || raw === "conversation") return "fragments";
+  return "facts";
+}
+
 export async function memoryTool(args: Record<string, unknown>): Promise<string> {
   const action = String(args.action ?? "");
   const text = String(args.text ?? "");
-  const category = (args.category as MemoryCategory) || "facts";
+  const category = normalizeMemoryCategory(args.category);
 
   switch (action) {
     case "save": {

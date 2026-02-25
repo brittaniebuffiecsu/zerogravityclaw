@@ -1,23 +1,42 @@
 import "dotenv/config";
 
-// ── Required environment variables ──────────────────────────────
-const REQUIRED_VARS = [
-  "TELEGRAM_BOT_TOKEN",
-  "GROQ_API_KEY",
-  "ALLOWED_USER_IDS",
-] as const;
+const STRICT_ENV = process.env.GRAVITYCLAW_STRICT_ENV === "1";
+const TELEGRAM_DISABLED = process.env.GRAVITYCLAW_DISABLE_TELEGRAM === "1";
+
+function warnMissingEnvVars(missing: readonly string[]) {
+  if (missing.length === 0) return;
+  console.error("\n⚠️  Missing environment variables:");
+  missing.forEach((key) => console.error(`   • ${key}`));
+  console.error("\n   Running in degraded mode. Set GRAVITYCLAW_STRICT_ENV=1 to fail fast.\n");
+}
+
+function parseKeyList(raw: string): string[] {
+  return String(raw || "")
+    .split(/[,\n]/g)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
 
 function loadConfig() {
-  const missing = REQUIRED_VARS.filter((key) => !process.env[key]?.trim());
+  const hasGroqSingleKey = Boolean(process.env.GROQ_API_KEY?.trim());
+  const hasGroqKeyPool = parseKeyList(String(process.env.GROQ_API_KEYS || "")).length > 0;
+  const missing: string[] = [];
 
-  if (missing.length > 0) {
-    console.error("\n❌  Missing required environment variables:");
-    missing.forEach((key) => console.error(`   • ${key}`));
-    console.error("\n   Copy .env.example → .env and fill in your values.\n");
+  if (!TELEGRAM_DISABLED && !process.env.TELEGRAM_BOT_TOKEN?.trim()) {
+    missing.push("TELEGRAM_BOT_TOKEN");
+  }
+  if (!hasGroqSingleKey && !hasGroqKeyPool) {
+    missing.push("GROQ_API_KEY or GROQ_API_KEYS");
+  }
+
+  warnMissingEnvVars(missing);
+
+  if (STRICT_ENV && missing.length > 0) {
     process.exit(1);
   }
 
-  const allowedUserIds = process.env.ALLOWED_USER_IDS!
+  const allowedIdsRaw = String(process.env.ALLOWED_USER_IDS || "").trim();
+  const allowedUserIds = allowedIdsRaw
     .split(",")
     .map((id) => Number(id.trim()))
     .filter((id) => !Number.isNaN(id) && id !== 0);
@@ -27,14 +46,17 @@ function loadConfig() {
     .map((u) => u.trim().replace(/^@/, ""))
     .filter(Boolean);
 
-  if (allowedUserIds.length === 0 && allowedUsernames.length === 0) {
-    console.error("❌  Whitelist error: Both ALLOWED_USER_IDS and ALLOWED_USERNAMES are empty.");
-    process.exit(1);
+  if (allowedUserIds.length === 0 && allowedUsernames.length === 0 && !TELEGRAM_DISABLED) {
+    console.error("⚠️  Whitelist is empty. Telegram commands will reject all users until configured.");
+    if (STRICT_ENV) {
+      process.exit(1);
+    }
   }
 
   return {
-    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN!,
-    groqApiKey: process.env.GROQ_API_KEY!,
+    telegramBotToken: String(process.env.TELEGRAM_BOT_TOKEN || "000000:disabled"),
+    groqApiKey: String(process.env.GROQ_API_KEY || "gsk_disabled"),
+    groqApiKeys: parseKeyList(String(process.env.GROQ_API_KEYS || "")),
     allowedUserIds,
     allowedUsernames,
 

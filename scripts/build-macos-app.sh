@@ -58,24 +58,30 @@ if [[ ! -d "${PROJECT_ROOT}/node_modules" ]]; then
   exit 1
 fi
 
-rsync -a \
-  --exclude=".git" \
-  --exclude="dist" \
-  --exclude=".DS_Store" \
-  --exclude=".gemini" \
-  --exclude=".agent" \
-  --exclude="gravityclaw-desktop/node_modules" \
-  --exclude="gravityclaw-desktop/dist" \
-  --exclude="gravityclaw-desktop/dist-electron" \
-  --exclude=".env" \
-  --exclude="data" \
-  --exclude="src/tts-server/venv" \
-  --exclude="node_modules/.cache" \
-  --exclude="__pycache__" \
-  --exclude="*.pyc" \
-  --exclude="*.pyo" \
-  --exclude="*.log" \
-  "${PROJECT_ROOT}/" "${APP_APP}/"
+RSYNC_EXCLUDES=(
+  "--exclude=.git"
+  "--exclude=/dist"
+  "--exclude=.DS_Store"
+  "--exclude=.gemini"
+  "--exclude=.agent"
+  "--exclude=gravityclaw-desktop/node_modules"
+  "--exclude=gravityclaw-desktop/dist"
+  "--exclude=gravityclaw-desktop/dist-electron"
+  "--exclude=data"
+  "--exclude=src/tts-server/venv"
+  "--exclude=node_modules/.cache"
+  "--exclude=__pycache__"
+  "--exclude=*.pyc"
+  "--exclude=*.pyo"
+  "--exclude=*.log"
+)
+
+# Personal builds stay self-contained; public builds must never ship local secrets.
+if [[ "${BUILD_TYPE}" == "public" ]]; then
+  RSYNC_EXCLUDES+=("--exclude=.env")
+fi
+
+rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${APP_APP}/"
 
 # Create the wrapper executable
 cat > "${EXECUTABLE}" <<EOF
@@ -86,17 +92,14 @@ set -euo pipefail
 MACOS_DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 CONTENTS_DIR="\$(cd "\${MACOS_DIR}/.." && pwd)"
 RESOURCES_DIR="\${CONTENTS_DIR}/Resources"
-BUNDLED_NODE="\${RESOURCES_DIR}/bin/node"
 BUNDLED_START="\${RESOURCES_DIR}/app/scripts/start-gravityclaw.sh"
 
-export GRAVITYCLAW_NODE_BIN="\${BUNDLED_NODE}"
 export BUILD_TYPE="${BUILD_TYPE}"
 export GRAVITYCLAW_APP_BUNDLE=1
 export GRAVITYCLAW_AUTO_INSTALL_LAUNCH_AGENT=1
 
-if [[ ! -f "\${BUNDLED_NODE}" ]]; then
-  /usr/bin/osascript -e 'display alert "ZeroGravityClaw error" message "Bundled Node.js binary not found." as critical'
-  exit 1
+if [[ "${BUILD_TYPE}" == "public" ]]; then
+  export GRAVITYCLAW_DISABLE_TELEGRAM=1
 fi
 
 if [[ ! -x "\${BUNDLED_START}" ]]; then

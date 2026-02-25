@@ -1,17 +1,17 @@
 :root {
-  --bg-0: #041023;
-  --bg-1: #0b1b35;
-  --bg-2: #142a4f;
-  --surface: rgba(9, 19, 42, 0.74);
-  --surface-strong: rgba(18, 31, 62, 0.9);
-  --surface-soft: rgba(34, 58, 102, 0.45);
-  --border: rgba(125, 180, 255, 0.3);
-  --border-strong: rgba(148, 221, 255, 0.6);
-  --text: #f2f8ff;
-  --text-muted: #bfd0e8;
-  --accent: #4a84ff;
-  --accent-2: #24d4dd;
-  --accent-3: #7bb6ff;
+  --bg-0: #030204;
+  --bg-1: #09070d;
+  --bg-2: #130d16;
+  --surface: rgba(20, 11, 18, 0.76);
+  --surface-strong: rgba(28, 14, 23, 0.92);
+  --surface-soft: rgba(58, 30, 50, 0.5);
+  --border: rgba(255, 184, 220, 0.28);
+  --border-strong: rgba(255, 219, 195, 0.58);
+  --text: #fff5fc;
+  --text-muted: #ddc6d4;
+  --accent: #ff4ea8;
+  --accent-2: #d6a24f;
+  --accent-3: #ffd7ea;
   --danger: #ff7d9a;
   --ok: #42f0ba;
   --radius-lg: 22px;
@@ -39,9 +39,9 @@ body {
   font-family: var(--font-main);
   color: var(--text);
   background:
-    radial-gradient(1200px 760px at 8% 3%, rgba(74, 131, 255, 0.24), transparent 72%),
-    radial-gradient(920px 560px at 92% 10%, rgba(36, 212, 221, 0.2), transparent 68%),
-    radial-gradient(640px 460px at 52% 84%, rgba(120, 190, 255, 0.16), transparent 70%),
+    radial-gradient(1200px 760px at 8% 3%, rgba(255, 78, 168, 0.24), transparent 72%),
+    radial-gradient(920px 560px at 92% 10%, rgba(214, 162, 79, 0.2), transparent 68%),
+    radial-gradient(640px 460px at 52% 84%, rgba(255, 215, 234, 0.14), transparent 70%),
     linear-gradient(155deg, var(--bg-0) 0%, var(--bg-1) 44%, var(--bg-2) 100%);
   background-attachment: fixed;
 }
@@ -52,8 +52,8 @@ body::before {
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(36, 212, 221, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(36, 212, 221, 0.08) 1px, transparent 1px);
+    linear-gradient(rgba(255, 178, 219, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 178, 219, 0.08) 1px, transparent 1px);
   background-size: 34px 34px;
   mask-image: radial-gradient(circle at center, rgba(255, 255, 255, 0.92), transparent 92%);
   opacity: 0.22;
@@ -70,7 +70,7 @@ body::before {
   z-index: 1;
   transition: opacity 220ms ease;
   mix-blend-mode: screen;
-  background: radial-gradient(circle, rgba(74, 131, 255, 0.26) 0%, rgba(36, 212, 221, 0.12) 52%, transparent 74%);
+  background: radial-gradient(circle, rgba(255, 78, 168, 0.25) 0%, rgba(214, 162, 79, 0.12) 52%, transparent 74%);
   transform: translate(-9999px, -9999px);
 }
 
@@ -88,7 +88,7 @@ body::before {
   height: 360px;
   top: -110px;
   right: 12vw;
-  background: radial-gradient(circle, rgba(74, 131, 255, 0.66) 0%, rgba(74, 131, 255, 0.08) 70%);
+  background: radial-gradient(circle, rgba(255, 78, 168, 0.62) 0%, rgba(255, 78, 168, 0.08) 70%);
   animation: pulseA 8s ease-in-out infinite;
 }
 
@@ -97,7 +97,7 @@ body::before {
   height: 280px;
   bottom: 42px;
   left: 10vw;
-  background: radial-gradient(circle, rgba(36, 212, 221, 0.48) 0%, rgba(36, 212, 221, 0.07) 70%);
+  background: radial-gradient(circle, rgba(214, 162, 79, 0.48) 0%, rgba(214, 162, 79, 0.07) 70%);
   animation: pulseB 9s ease-in-out infinite;
 }
 
@@ -2788,6 +2788,8 @@ body.ambient-off .cursor-spotlight {
 
 .panel-personal .personal-calendar,
 .panel-personal .personal-email,
+.panel-personal .personal-inbox-suite,
+.panel-personal .personal-inbox-rules,
 .panel-personal .personal-news,
 .panel-personal .personal-promos {
   grid-column: span 6;
@@ -2992,6 +2994,8 @@ body.ambient-off .cursor-spotlight {
   .panel-personal .personal-reco,
   .panel-personal .personal-calendar,
   .panel-personal .personal-email,
+  .panel-personal .personal-inbox-suite,
+  .panel-personal .personal-inbox-rules,
   .panel-personal .personal-news,
   .panel-personal .personal-promos,
   .panel-personal .personal-connectors,
@@ -3445,6 +3449,8 @@ textarea.input:focus {
 
 .panel-personal .personal-calendar,
 .panel-personal .personal-email,
+.panel-personal .personal-inbox-suite,
+.panel-personal .personal-inbox-rules,
 .panel-personal .personal-news,
 .panel-personal .personal-promos {
   min-height: 300px;
@@ -6527,5 +6533,438 @@ section.panel.panel-overview.active {
   .panel-overview .overview-active .list,
   .panel-overview .overview-focus .list {
     max-height: 240px;
+  }
+}
+
+/* =====================================================
+   2026-02-24 Layout Realignment
+   Keep section groupings predictable and eliminate odd
+   cross-panel card placements from older bento rules.
+   ===================================================== */
+
+.panel.panel-overview.active,
+.panel.panel-planner.active,
+.panel.panel-comms.active,
+.panel.panel-controls.active,
+.panel.panel-personal.active,
+.panel.panel-life.active,
+.panel.panel-monitor.active {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: var(--zgc-gap) !important;
+}
+
+.panel-overview .overview-row,
+.panel-controls .controls-row,
+.panel-personal .personal-row,
+.panel-life .life-row,
+.panel-monitor .monitor-row {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: var(--zgc-gap) !important;
+}
+
+.panel.panel-overview.active > *,
+.panel.panel-planner.active > *,
+.panel.panel-comms.active > *,
+.panel.panel-controls.active > *,
+.panel.panel-personal.active > *,
+.panel.panel-life.active > *,
+.panel.panel-monitor.active > * {
+  grid-column: auto !important;
+  min-height: auto !important;
+}
+
+.panel-overview > .overview-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+  gap: 10px !important;
+}
+
+.card-row.two-up {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)) !important;
+}
+
+.card-row.three-up {
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important;
+}
+
+.panel-planner .planner-master,
+.panel-comms .comms-master,
+.panel-life .life-main {
+  min-height: auto !important;
+}
+
+/* =====================================================
+   2026-02-24 Visual Lock: Black + Pink + Metallic Gold
+   High-priority layer so the dashboard cannot stay blue.
+   ===================================================== */
+
+:root {
+  --zgc-primary: #ff4ea8 !important;
+  --zgc-accent: #d6a24f !important;
+  --zgc-tertiary: #ffd8ec !important;
+  --zgc-bg-start: #020103 !important;
+  --zgc-bg-mid: #09060d !important;
+  --zgc-bg-end: #140d17 !important;
+  --zgc-text: #fff4fb !important;
+  --zgc-muted: #dcc5d3 !important;
+}
+
+body {
+  background:
+    radial-gradient(70% 90% at 10% -14%, color-mix(in srgb, var(--zgc-primary) 28%, transparent), transparent 63%),
+    radial-gradient(68% 84% at 95% -12%, color-mix(in srgb, var(--zgc-accent) 22%, transparent), transparent 70%),
+    linear-gradient(162deg, var(--zgc-bg-start), var(--zgc-bg-mid) 52%, var(--zgc-bg-end)) !important;
+}
+
+.sidebar,
+.topbar,
+.panel .card,
+.metric-card {
+  background:
+    radial-gradient(220px 120px at 102% -16%, color-mix(in srgb, var(--zgc-primary) 20%, transparent), transparent 72%),
+    radial-gradient(220px 120px at -12% 14%, color-mix(in srgb, var(--zgc-accent) 18%, transparent), transparent 72%),
+    linear-gradient(162deg, color-mix(in srgb, var(--zgc-bg-mid) 82%, transparent), color-mix(in srgb, var(--zgc-bg-end) 88%, transparent)) !important;
+  border-color: color-mix(in srgb, var(--zgc-tertiary) 32%, transparent) !important;
+}
+
+.brand-avatar,
+.nav-btn.active,
+.btn.btn-accent,
+.btn.btn-primary {
+  background: linear-gradient(128deg, var(--zgc-primary), color-mix(in srgb, var(--zgc-accent) 44%, var(--zgc-primary)) 56%, var(--zgc-accent)) !important;
+  color: #260912 !important;
+  border-color: color-mix(in srgb, var(--zgc-tertiary) 48%, transparent) !important;
+}
+
+.nav-btn:not(.active):hover,
+.btn:hover {
+  border-color: color-mix(in srgb, var(--zgc-primary) 42%, transparent) !important;
+}
+
+.panel .card-head h2::before {
+  background: linear-gradient(180deg, var(--zgc-primary), var(--zgc-accent)) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--zgc-primary) 14%, transparent) !important;
+}
+
+.panel .card,
+.metric-card {
+  min-height: 0 !important;
+}
+
+.build-hidden {
+  display: none !important;
+}
+
+body.modal-open {
+  overflow: hidden !important;
+}
+
+.modal-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.modal-shell[hidden] {
+  display: none !important;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 1, 4, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.modal-panel {
+  position: relative;
+  z-index: 1;
+  width: min(1240px, 96vw);
+  max-height: calc(100vh - 60px);
+  overflow: auto;
+  border-radius: var(--zgc-radius);
+  border: 1px solid color-mix(in srgb, var(--zgc-tertiary) 32%, transparent);
+  padding: 14px;
+  background:
+    radial-gradient(360px 180px at 100% -16%, color-mix(in srgb, var(--zgc-primary) 18%, transparent), transparent 72%),
+    linear-gradient(162deg, color-mix(in srgb, var(--zgc-bg-mid) 86%, transparent), color-mix(in srgb, var(--zgc-bg-end) 90%, transparent));
+  box-shadow:
+    0 36px 70px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent);
+}
+
+.controls-row-subscription-launch .card {
+  max-width: 620px;
+}
+
+@media (max-width: 760px) {
+  .modal-shell {
+    padding: 12px;
+  }
+
+  .modal-panel {
+    width: 100%;
+    max-height: calc(100vh - 24px);
+    padding: 10px;
+  }
+}
+
+/* =====================================================
+   2026-02-24 Public Command Redesign
+   Hard reset for black + pink + metallic gold layout.
+   ===================================================== */
+
+:root {
+  --zgc-primary: #ff4ea8 !important;
+  --zgc-accent: #d6a24f !important;
+  --zgc-tertiary: #ffe1f1 !important;
+  --zgc-bg-start: #020103 !important;
+  --zgc-bg-mid: #0b070f !important;
+  --zgc-bg-end: #151018 !important;
+  --zgc-text: #fff5fc !important;
+  --zgc-muted: #dbc6d2 !important;
+  --zgc-gap: 14px !important;
+  --zgc-radius: 16px !important;
+  --zgc-card-padding: 13px !important;
+  --zgc-sidebar: 296px !important;
+}
+
+body {
+  color: var(--zgc-text) !important;
+  background:
+    radial-gradient(1200px 780px at -8% -18%, color-mix(in srgb, var(--zgc-primary) 27%, transparent), transparent 66%),
+    radial-gradient(1000px 680px at 108% -22%, color-mix(in srgb, var(--zgc-accent) 23%, transparent), transparent 72%),
+    radial-gradient(740px 520px at 60% 118%, color-mix(in srgb, var(--zgc-tertiary) 15%, transparent), transparent 74%),
+    linear-gradient(160deg, var(--zgc-bg-start) 0%, var(--zgc-bg-mid) 54%, var(--zgc-bg-end) 100%) !important;
+}
+
+.app-shell {
+  width: min(1780px, calc(100vw - 32px)) !important;
+  margin: 14px auto !important;
+  padding: 0 !important;
+  grid-template-columns: var(--zgc-sidebar) minmax(0, 1fr) !important;
+  gap: var(--zgc-gap) !important;
+  min-height: calc(100vh - 28px) !important;
+}
+
+.sidebar {
+  position: sticky !important;
+  top: 14px !important;
+  max-height: calc(100vh - 28px) !important;
+  overflow: auto !important;
+  padding: 14px !important;
+  background:
+    radial-gradient(380px 180px at 112% -12%, color-mix(in srgb, var(--zgc-primary) 20%, transparent), transparent 72%),
+    linear-gradient(165deg, rgba(25, 13, 22, 0.86), rgba(10, 8, 14, 0.9)) !important;
+}
+
+.topbar,
+.sidebar,
+.card,
+.metric-card {
+  border-radius: var(--zgc-radius) !important;
+  border: 1px solid color-mix(in srgb, var(--zgc-tertiary) 28%, transparent) !important;
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent) !important;
+}
+
+.brand-avatar,
+.nav-btn.active,
+.btn.btn-accent,
+.btn.btn-primary {
+  color: #230a12 !important;
+  background: linear-gradient(132deg, #ff4ea8 0%, #ff8bc7 42%, #d6a24f 100%) !important;
+  border-color: color-mix(in srgb, var(--zgc-tertiary) 48%, transparent) !important;
+  box-shadow: 0 14px 28px color-mix(in srgb, var(--zgc-primary) 30%, transparent) !important;
+}
+
+.nav-btn {
+  background: linear-gradient(145deg, rgba(28, 13, 24, 0.66), rgba(14, 10, 18, 0.66)) !important;
+  color: var(--zgc-muted) !important;
+  border: 1px solid transparent !important;
+}
+
+.nav-btn:hover {
+  color: var(--zgc-text) !important;
+  border-color: color-mix(in srgb, var(--zgc-primary) 38%, transparent) !important;
+}
+
+.topbar {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 30 !important;
+  padding: 14px 18px !important;
+  background:
+    radial-gradient(480px 210px at 110% -28%, color-mix(in srgb, var(--zgc-accent) 22%, transparent), transparent 72%),
+    linear-gradient(165deg, rgba(21, 11, 20, 0.92), rgba(10, 8, 14, 0.9)) !important;
+  backdrop-filter: blur(18px) saturate(150%) !important;
+}
+
+.topbar h1 {
+  font-family: var(--font-display) !important;
+  letter-spacing: 0.02em !important;
+}
+
+.topbar-actions {
+  flex-wrap: wrap !important;
+  justify-content: flex-end !important;
+}
+
+.panel.panel-overview.active {
+  display: grid !important;
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+  gap: var(--zgc-gap) !important;
+}
+
+.panel-overview > #landingHeroScene {
+  grid-column: 1 / span 8 !important;
+}
+
+.panel-overview > #overviewMetrics {
+  grid-column: 9 / span 4 !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+
+.panel-overview > #overviewCommandRow {
+  grid-column: 1 / span 8 !important;
+}
+
+.panel-overview > #overviewMoneyRow {
+  grid-column: 9 / span 4 !important;
+}
+
+.panel-overview > #overviewShowcaseRow {
+  grid-column: 1 / span 4 !important;
+}
+
+.panel-overview > #overviewStatusRow {
+  grid-column: 5 / span 8 !important;
+}
+
+.panel-overview > .overview-row,
+.panel-overview > .overview-metrics,
+.panel-overview > .card-row,
+.panel-overview > .metric-grid {
+  width: 100% !important;
+}
+
+.panel-overview .card,
+.panel-overview .metric-card {
+  min-height: 180px !important;
+}
+
+.panel-overview .metric-value {
+  font-size: clamp(1.55rem, 2.4vw, 2.2rem) !important;
+}
+
+.panel-overview .overview-taskdesk .list,
+.panel-overview .overview-actiondesk .list,
+.panel-overview .overview-moneydesk .list,
+.panel-overview .overview-pulse .list,
+.panel-overview .overview-active .list,
+.panel-overview .overview-focus .list {
+  max-height: 290px !important;
+  overflow: auto !important;
+}
+
+.card-row.two-up {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.card-row.three-up {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.panel.active:not(.panel-overview) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: var(--zgc-gap) !important;
+}
+
+input.input,
+textarea.input,
+select.input {
+  background: linear-gradient(160deg, rgba(35, 18, 30, 0.78), rgba(13, 10, 18, 0.8)) !important;
+  border-color: color-mix(in srgb, var(--zgc-tertiary) 28%, transparent) !important;
+  color: var(--zgc-text) !important;
+}
+
+input.input::placeholder,
+textarea.input::placeholder {
+  color: color-mix(in srgb, var(--zgc-muted) 82%, #fff 18%) !important;
+}
+
+@media (max-width: 1320px) {
+  .app-shell {
+    grid-template-columns: 252px minmax(0, 1fr) !important;
+  }
+
+  .panel.panel-overview.active {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .panel-overview > #landingHeroScene,
+  .panel-overview > #overviewCommandRow,
+  .panel-overview > #overviewMoneyRow,
+  .panel-overview > #overviewShowcaseRow,
+  .panel-overview > #overviewStatusRow,
+  .panel-overview > #overviewMetrics {
+    grid-column: auto !important;
+  }
+
+  .panel-overview > #overviewMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 980px) {
+  .app-shell {
+    grid-template-columns: 1fr !important;
+    width: calc(100vw - 20px) !important;
+    margin: 10px auto !important;
+  }
+
+  .sidebar {
+    position: static !important;
+    max-height: none !important;
+  }
+
+  .topbar {
+    position: static !important;
+  }
+
+  .topbar-actions {
+    justify-content: flex-start !important;
+  }
+
+  .panel.panel-overview.active {
+    grid-template-columns: 1fr !important;
+  }
+
+  .panel-overview > #overviewMetrics {
+    grid-template-columns: 1fr 1fr !important;
+  }
+
+  .card-row.two-up,
+  .card-row.three-up {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 620px) {
+  .panel-overview > #overviewMetrics {
+    grid-template-columns: 1fr !important;
+  }
+
+  .topbar-actions .btn,
+  .topbar-actions a {
+    width: 100% !important;
   }
 }

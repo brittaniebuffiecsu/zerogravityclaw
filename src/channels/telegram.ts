@@ -57,11 +57,22 @@ export class TelegramChannel implements BaseChannel {
     if (!chatId) return false;
 
     try {
-      await bot.api.sendMessage(Number(chatId), outbound.content, {
-        parse_mode: "Markdown",
-      }).catch(async () => {
-        await bot.api.sendMessage(Number(chatId), outbound.content);
-      });
+      if (outbound.content.length <= 4096) {
+        await bot.api.sendMessage(Number(chatId), outbound.content, {
+          parse_mode: "Markdown",
+        }).catch(async () => {
+          await bot.api.sendMessage(Number(chatId), outbound.content);
+        });
+      } else {
+        const chunks = this.splitMessage(outbound.content, 4096);
+        for (const chunk of chunks) {
+          await bot.api.sendMessage(Number(chatId), chunk, {
+            parse_mode: "Markdown",
+          }).catch(async () => {
+            await bot.api.sendMessage(Number(chatId), chunk);
+          });
+        }
+      }
 
       // Optional: Voice follow-up if enabled
       const settings = getSettings();
@@ -78,7 +89,33 @@ export class TelegramChannel implements BaseChannel {
     }
   }
 
+  private splitMessage(text: string, maxLength: number): string[] {
+    const chunks: string[] = [];
+    let remaining = text;
+
+    while (remaining.length > 0) {
+      if (remaining.length <= maxLength) {
+        chunks.push(remaining);
+        break;
+      }
+
+      let splitIndex = remaining.lastIndexOf("\n", maxLength);
+      if (splitIndex === -1 || splitIndex < maxLength / 2) {
+        splitIndex = remaining.lastIndexOf(" ", maxLength);
+      }
+      if (splitIndex === -1 || splitIndex < maxLength / 2) {
+        splitIndex = maxLength;
+      }
+
+      chunks.push(remaining.slice(0, splitIndex).trim());
+      remaining = remaining.slice(splitIndex).trimStart();
+    }
+
+    return chunks;
+  }
+
   public async stop(): Promise<void> {
     await bot.stop();
   }
 }
+

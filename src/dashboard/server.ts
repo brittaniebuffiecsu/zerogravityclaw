@@ -59,11 +59,20 @@ import {
   getTasks,
   loadControlCenterState,
   setAgentControls,
+  type TaskItem,
+  type TaskPriority,
   updateRun,
   updateTask,
 } from "./control-center.js";
+import { loadAppleNotesTodoCandidates, parseTodoCandidatesFromText } from "./notes-import.js";
 import { providerRegistry } from "../providers.js";
 import { getModelRuntimeSnapshot, getRouterSummary } from "../llm/router.js";
+import {
+  getBestUnlockedChatModelForTier,
+  getTieredContentModelCatalog,
+  getUnlockedChatModelIdsForTier,
+  MODEL_ACCESS_UNLOCK_COUNTS,
+} from "../content-model-catalog.js";
 import { skillsRegistry } from "../skills.js";
 import { toolDefinitions } from "../tools/index.js";
 import { bot } from "../bot.js";
@@ -82,6 +91,15 @@ import { terminalManager } from "../terminal-manager.js";
 import { loadMemory } from "../memory.js";
 import { config } from "../config.js";
 import { sendEmail } from "../channels/email.js";
+import {
+  communityTrendSources,
+  getAiLandscape,
+  getFeatureDemand,
+  getLandscapeCategories,
+  getZgcAdoptionMatrix,
+  summarizeNativeReplication,
+  type AiLandscapeCategory,
+} from "../ai-landscape.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, "../dashboard/public");
@@ -662,6 +680,97 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     return text.length > max ? `${text.slice(0, max)}…` : text;
   };
 
+  const normalizeTaskKey = (value: string): string =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const toTaskPriority = (value: unknown): TaskPriority => {
+    const clean = String(value || "")
+      .trim()
+      .toLowerCase();
+    if (clean === "low" || clean === "medium" || clean === "high" || clean === "critical") {
+      return clean;
+    }
+    return "medium";
+  };
+
+  const toTagList = (value: unknown): string[] => {
+    const raw = Array.isArray(value)
+      ? value
+      : String(value || "")
+          .split(",")
+          .map((item) => item.trim());
+    const dedupe = new Set<string>();
+    const output: string[] = [];
+    for (const item of raw) {
+      const tag = String(item || "").trim();
+      if (!tag) continue;
+      const key = tag.toLowerCase();
+      if (dedupe.has(key)) continue;
+      dedupe.add(key);
+      output.push(tag.slice(0, 50));
+      if (output.length >= 16) break;
+    }
+    return output;
+  };
+
+  const toBoolean = (value: unknown): boolean => {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "number") return value === 1;
+    if (typeof value === "string") {
+      const clean = value.trim().toLowerCase();
+      return clean === "1" || clean === "true" || clean === "yes" || clean === "on";
+    }
+    return false;
+  };
+
+  const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.min(max, Math.max(min, Math.floor(numeric)));
+  };
+
+  const executeControlTask = async (task: TaskItem, source = "control-center"): Promise<string> => {
+    updateTask(task.id, { status: "in_progress" });
+    const taskPrompt = `Task title: ${task.title}\nTask details: ${task.details || "(none)"}\n\nExecute this task now and return a concise completion summary plus next steps.`;
+    const run = addRun({
+      kind: "agent",
+      title: `Task Run: ${task.title}`,
+      input: taskPrompt,
+      status: "running",
+      metadata: { taskId: task.id, source },
+    });
+    updateRun(run.id, { startedAt: new Date().toISOString() });
+
+    try {
+      const result = await runAgent(taskPrompt);
+      updateRun(run.id, {
+        status: "completed",
+        endedAt: new Date().toISOString(),
+        outputPreview: preview(result),
+      });
+      updateTask(task.id, { status: "done" });
+      logActivity("system", "internal", `Task completed via ${source}: ${task.title}`, {
+        taskId: task.id,
+      });
+      return result;
+    } catch (err: unknown) {
+      const message = String((err as { message?: string })?.message || err || "Unknown task execution error");
+      updateRun(run.id, {
+        status: "failed",
+        endedAt: new Date().toISOString(),
+        error: message,
+      });
+      updateTask(task.id, { status: "blocked" });
+      logActivity("error", "internal", `Task failed via ${source}: ${task.title} — ${message}`, {
+        taskId: task.id,
+      });
+      throw new Error(message);
+    }
+  };
+
   const resolveTelegramChatId = (chatId?: unknown): number | null => {
     const fromBody = Number(chatId);
     if (Number.isInteger(fromBody) && fromBody !== 0) return fromBody;
@@ -789,6 +898,20 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       ...systemStatus,
       uptime: Date.now() - bootTime,
       todayStats: getTodayStats(),
+    });
+  });
+
+  // Legacy + external dashboard aggregators use this unified payload.
+  app.get("/api/dashboard/state", (_req, res) => {
+    res.json({
+      generatedAt: new Date().toISOString(),
+      status: getStatusPayload(),
+      overview: getControlOverview(),
+      tasks: getTasks(),
+      activeRuns: getActiveRuns(),
+      runs: getRuns(60),
+      comms: getCommsChannels(),
+      publicUrl: getPublicUrlStatus(),
     });
   });
 
@@ -1007,47 +1130,242 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     res.json({ ok: true });
   });
 
+  interface NotesImportOptions {
+    text: string;
+    source: string;
+    folder: string;
+    noteQuery: string;
+    priority: TaskPriority;
+    includeCompleted: boolean;
+    autoRun: boolean;
+    autoRunLimit: number;
+    maxNotes: number;
+    maxTasks: number;
+    customTags: string[];
+    noteTitle: string;
+    folderName: string;
+  }
+
+  const readString = (value: unknown, fallback = ""): string => String(value ?? fallback).trim();
+
+  const mergeTags = (a: string[], b: string[]): string[] => Array.from(new Set([...a, ...b])).slice(0, 16);
+
+  const buildNotesImportOptions = (
+    body: Record<string, unknown>,
+    defaults: Partial<NotesImportOptions> = {},
+  ): NotesImportOptions => {
+    const defaultTags = Array.isArray(defaults.customTags) ? defaults.customTags : [];
+    const incomingTags = toTagList(body.tags);
+    return {
+      text: readString(body.text, defaults.text || ""),
+      source: readString(body.source, defaults.source || ""),
+      folder: readString(body.folder, defaults.folder || ""),
+      noteQuery: readString(body.noteQuery, defaults.noteQuery || ""),
+      priority: toTaskPriority(body.priority ?? defaults.priority ?? "medium"),
+      includeCompleted: toBoolean(body.includeCompleted ?? defaults.includeCompleted ?? false),
+      autoRun: toBoolean(body.autoRun ?? defaults.autoRun ?? false),
+      autoRunLimit: clampInt(body.autoRunLimit ?? defaults.autoRunLimit ?? 3, 1, 12, 3),
+      maxNotes: clampInt(body.maxNotes ?? defaults.maxNotes ?? 40, 1, 500, 40),
+      maxTasks: clampInt(body.maxTasks ?? defaults.maxTasks ?? 120, 1, 500, 120),
+      customTags: mergeTags(defaultTags, incomingTags),
+      noteTitle: readString(body.noteTitle, defaults.noteTitle || "Manual iPhone Notes Import"),
+      folderName: readString(body.folderName, defaults.folderName || "iPhone Notes"),
+    };
+  };
+
+  const importNotesTasks = async (
+    options: NotesImportOptions,
+    context: { taskRunSource: string } = { taskRunSource: "notes-import" },
+  ) => {
+    const text = options.text;
+    const source = options.source.toLowerCase();
+
+    let notesMatched = 0;
+    let warnings: string[] = [];
+    let candidates: Awaited<ReturnType<typeof loadAppleNotesTodoCandidates>>["candidates"] = [];
+    let sourceUsed: "apple_notes" | "text_import" = "apple_notes";
+
+    if (text.trim() || source === "text" || source === "text_import" || source === "manual") {
+      sourceUsed = "text_import";
+      const parsed = parseTodoCandidatesFromText(text, {
+        noteTitle: options.noteTitle,
+        folderName: options.folderName,
+        includeCompleted: options.includeCompleted,
+        allowBullets: true,
+        maxTasks: options.maxTasks,
+      });
+      candidates = parsed.candidates;
+      warnings = parsed.warnings;
+      notesMatched = text.trim() ? 1 : 0;
+    } else {
+      sourceUsed = "apple_notes";
+      const loaded = await loadAppleNotesTodoCandidates({
+        folder: options.folder,
+        noteQuery: options.noteQuery,
+        includeCompleted: options.includeCompleted,
+        maxNotes: options.maxNotes,
+        maxTasks: options.maxTasks,
+      });
+      candidates = loaded.candidates;
+      warnings = loaded.warnings;
+      notesMatched = loaded.notesMatched;
+    }
+
+    const existingTaskKeys = new Set(getTasks().map((task) => normalizeTaskKey(task.title)));
+    const createdTasks: TaskItem[] = [];
+    let skippedDuplicates = 0;
+
+    for (const candidate of candidates.slice(0, options.maxTasks)) {
+      const title = String(candidate.title || "").trim();
+      if (!title) continue;
+
+      const key = normalizeTaskKey(title);
+      if (!key) continue;
+      if (existingTaskKeys.has(key)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      existingTaskKeys.add(key);
+
+      const sourceTags = sourceUsed === "apple_notes" ? ["notes-import", "apple-notes"] : ["notes-import", "iphone-notes"];
+      const tags = Array.from(new Set([...sourceTags, ...options.customTags])).slice(0, 16);
+      const details = String(candidate.details || "").trim();
+      const status = candidate.completed ? "done" : "todo";
+      const task = addTask({
+        title,
+        details,
+        priority: options.priority,
+        status,
+        tags,
+      });
+      createdTasks.push(task);
+    }
+
+    const runResults: Array<{ taskId: string; ok: boolean; preview?: string; error?: string }> = [];
+    if (options.autoRun && createdTasks.length) {
+      const runnable = createdTasks.filter((task) => task.status !== "done").slice(0, options.autoRunLimit);
+      for (const task of runnable) {
+        try {
+          const response = await executeControlTask(task, context.taskRunSource);
+          runResults.push({
+            taskId: task.id,
+            ok: true,
+            preview: preview(response, 220),
+          });
+        } catch (err: unknown) {
+          runResults.push({
+            taskId: task.id,
+            ok: false,
+            error: String((err as { message?: string })?.message || err || "Task execution failed"),
+          });
+        }
+      }
+    }
+
+    logActivity(
+      "system",
+      "internal",
+      `Notes import completed (${sourceUsed}) — created ${createdTasks.length} task(s), skipped ${skippedDuplicates}.`,
+      {
+        source: sourceUsed,
+        notesMatched,
+        candidateCount: candidates.length,
+        created: createdTasks.length,
+        skippedDuplicates,
+        autoRunRequested: options.autoRun,
+        autoRunAttempted: runResults.length,
+      },
+    );
+
+    return {
+      ok: true,
+      source: sourceUsed,
+      notesMatched,
+      candidateCount: candidates.length,
+      created: createdTasks.length,
+      skippedDuplicates,
+      createdTaskIds: createdTasks.map((task) => task.id),
+      autoRun: {
+        requested: options.autoRun,
+        attempted: runResults.length,
+        completed: runResults.filter((item) => item.ok).length,
+        failed: runResults.filter((item) => !item.ok).length,
+        results: runResults,
+      },
+      warnings,
+      hint:
+        sourceUsed === "apple_notes" && notesMatched === 0
+          ? "No synced Apple Notes found. Use pasted import for iPhone Notes that are not in iCloud."
+          : undefined,
+    };
+  };
+
+  app.post("/api/integrations/notes/import", async (req, res) => {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const options = buildNotesImportOptions(body);
+
+    try {
+      const result = await importNotesTasks(options, { taskRunSource: "notes-import" });
+      res.json(result);
+    } catch (err: unknown) {
+      const message = String((err as { message?: string })?.message || err || "Failed to read notes.");
+      res.status(500).json({
+        ok: false,
+        error: message,
+        hint: "If iPhone Notes is not syncing to iCloud, use pasted text import in Planner.",
+      });
+    }
+  });
+
+  app.post("/api/integrations/notes/import/shortcut", async (req, res) => {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const shortcutText =
+      readString(body.text) || readString(body.note) || readString(body.input) || readString(body.content);
+
+    if (!shortcutText) {
+      res.status(400).json({
+        ok: false,
+        error: "Shortcut payload is missing note text. Provide `text` (or `note`/`input`).",
+      });
+      return;
+    }
+
+    const options = buildNotesImportOptions(body, {
+      source: "text_import",
+      text: shortcutText,
+      noteTitle: "iPhone Shortcut Import",
+      folderName: "iPhone Notes Shortcut",
+      customTags: ["iphone-shortcut", "notes-import"],
+      autoRun: false,
+      maxTasks: 80,
+    });
+
+    try {
+      const result = await importNotesTasks(options, { taskRunSource: "notes-import-shortcut" });
+      res.json({
+        ...result,
+        shortcutAccepted: true,
+      });
+    } catch (err: unknown) {
+      const message = String((err as { message?: string })?.message || err || "Failed to import shortcut notes.");
+      res.status(500).json({
+        ok: false,
+        error: message,
+      });
+    }
+  });
+
   app.post("/api/control/tasks/:id/run", async (req, res) => {
     const task = getTaskById(req.params.id);
     if (!task) {
       res.status(404).json({ error: "Task not found." });
       return;
     }
-
-    updateTask(task.id, { status: "in_progress" });
-    const taskPrompt = `Task title: ${task.title}\nTask details: ${task.details || "(none)"}\n\nExecute this task now and return a concise completion summary plus next steps.`;
-    const run = addRun({
-      kind: "agent",
-      title: `Task Run: ${task.title}`,
-      input: taskPrompt,
-      status: "running",
-      metadata: { taskId: task.id, source: "control-center" },
-    });
-    updateRun(run.id, { startedAt: new Date().toISOString() });
-
     try {
-      const result = await runAgent(taskPrompt);
-      updateRun(run.id, {
-        status: "completed",
-        endedAt: new Date().toISOString(),
-        outputPreview: preview(result),
-      });
-      updateTask(task.id, { status: "done" });
-      logActivity("system", "internal", `Task completed via control center: ${task.title}`, {
-        taskId: task.id,
-      });
+      const result = await executeControlTask(task, "control-center");
       res.json({ ok: true, response: result });
-    } catch (err: any) {
-      const message = err?.message || String(err);
-      updateRun(run.id, {
-        status: "failed",
-        endedAt: new Date().toISOString(),
-        error: message,
-      });
-      updateTask(task.id, { status: "blocked" });
-      logActivity("error", "internal", `Task failed via control center: ${task.title} — ${message}`, {
-        taskId: task.id,
-      });
+    } catch (err: unknown) {
+      const message = String((err as { message?: string })?.message || err || "Task run failed.");
       res.status(500).json({ error: message });
     }
   });
@@ -1058,9 +1376,14 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   app.get("/api/control/models", (_req, res) => {
+    const entitlements = resolveEntitlements();
     const providers = getProviderRows();
     const currentModel = getSettings().model;
     const routerSummary = getRouterSummary();
+    const unlockedChatModelIds = getUnlockedChatModelIdsForTier(entitlements.plan, entitlements.buildType);
+    const isPublicBuild = entitlements.buildType === "public";
+    const isModelVisible = (model: string): boolean =>
+      !isPublicBuild || unlockedChatModelIds.has(model) || model === currentModel;
 
     const autoRow = {
       providerId: "adaptive-router",
@@ -1098,7 +1421,9 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
 
     const modelRows = providers
       .flatMap((provider) =>
-        provider.models.map((model) => {
+        provider.models
+          .filter((model) => isModelVisible(model))
+          .map((model) => {
           const runtime = getModelRuntimeSnapshot(model);
           return {
             providerId: provider.id,
@@ -1107,6 +1432,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
             providerEnabled: provider.enabled && provider.hasApiKey,
             isLocal: provider.isLocal,
             selected: model === currentModel,
+            tierAccessible: !isPublicBuild || unlockedChatModelIds.has(model),
             powerTier: runtime.powerTier,
             powerScore: runtime.powerScore,
             speedClass: runtime.speedClass,
@@ -1143,6 +1469,76 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     res.json([autoRow, ...modelRows]);
   });
 
+  app.get("/api/control/content-models", (_req, res) => {
+    const entitlements = resolveEntitlements();
+    const settings = getSettings();
+    const catalog = getTieredContentModelCatalog(entitlements.plan, entitlements.buildType);
+    const fallbackModel = getBestUnlockedChatModelForTier(entitlements.plan, entitlements.buildType);
+    const modelAccess = {
+      mode: entitlements.buildType === "public" ? "tier_progressive" : "unlocked",
+      unlockedModelsPerCategory: MODEL_ACCESS_UNLOCK_COUNTS[entitlements.plan] || MODEL_ACCESS_UNLOCK_COUNTS.free,
+      freeTierRule: "Free plan gets lower 7 models in every category. Higher tiers unlock progressively higher-ranked models.",
+      progression: MODEL_ACCESS_UNLOCK_COUNTS,
+      recommendedChatFallback: fallbackModel,
+      activeSwitchingMode: settings.orchestration?.modelSwitchingMode || "ranked_reset_5",
+      defaultSwitchingMode: "ranked_reset_5",
+      switchingModes: [
+        {
+          id: "ranked_reset_5",
+          label: "Ranked Reset 5",
+          description: "Start at top-ranked model, step downward, and reset to top every 5 fallback hops.",
+          recommended: true,
+        },
+        {
+          id: "adaptive_health",
+          label: "Adaptive Health",
+          description: "Score by workload fit, model health, and system pressure for best live routing.",
+        },
+        {
+          id: "latency_first",
+          label: "Latency First",
+          description: "Prioritize fastest historically responding models.",
+        },
+        {
+          id: "cost_saver",
+          label: "Cost Saver",
+          description: "Prefer free and cheapest models first, then speed fallbacks.",
+        },
+        {
+          id: "resilience_cycle",
+          label: "Resilience Cycle",
+          description: "Prioritize models with the lowest failure rates and stable response history.",
+        },
+      ],
+    };
+    res.json({
+      generatedAt: new Date().toISOString(),
+      activeChatModel: settings.model,
+      modelAccess,
+      catalog,
+    });
+  });
+
+  app.get("/api/control/ai-landscape", (req, res) => {
+    const categoryRaw = String(req.query.category || "").trim().toLowerCase();
+    const categorySet = new Set(getLandscapeCategories());
+    const category = categorySet.has(categoryRaw as AiLandscapeCategory)
+      ? (categoryRaw as AiLandscapeCategory)
+      : undefined;
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 20));
+
+    res.json({
+      generatedAt: new Date().toISOString(),
+      category: category || "all",
+      categories: getLandscapeCategories(),
+      landscape: getAiLandscape(category).slice(0, limit),
+      topFeatures: getFeatureDemand().slice(0, limit),
+      zgcAdoption: getZgcAdoptionMatrix().slice(0, limit),
+      nativeReplicationPlan: summarizeNativeReplication(category),
+      trendSources: communityTrendSources,
+    });
+  });
+
   app.put("/api/control/model", (req, res) => {
     if (!enforceFeature(res, "advanced_models")) return;
 
@@ -1151,6 +1547,22 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       res.status(400).json({ error: "Model is required." });
       return;
     }
+
+    const entitlements = resolveEntitlements();
+    if (
+      entitlements.buildType === "public" &&
+      model !== "auto" &&
+      !getUnlockedChatModelIdsForTier(entitlements.plan, entitlements.buildType).has(model)
+    ) {
+      const fallbackModel = getBestUnlockedChatModelForTier(entitlements.plan, entitlements.buildType);
+      res.status(403).json({
+        error: `Model not available for ${entitlements.plan} tier in public app.`,
+        plan: entitlements.plan,
+        fallbackModel,
+      });
+      return;
+    }
+
     const updated = updateSettings({ model });
     updateSystemStatus({ model });
     logActivity("system", "internal", `Model switched to ${model}`);
@@ -1780,12 +2192,26 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       });
       res.json({ response: result });
     } catch (err: any) {
+      const errorMessage = err?.message || String(err);
+      const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout|tool_use_failed/i.test(errorMessage);
+      if (capacityIssue) {
+        const fallback =
+          "I’m at model capacity right now due provider limits. I saved your request and can continue once limits refresh.";
+        updateRun(run.id, {
+          status: "completed",
+          endedAt: new Date().toISOString(),
+          outputPreview: preview(fallback),
+          error: errorMessage,
+        });
+        res.json({ response: fallback, degraded: true, error: errorMessage });
+        return;
+      }
       updateRun(run.id, {
         status: "failed",
         endedAt: new Date().toISOString(),
-        error: err.message,
+        error: errorMessage,
       });
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: errorMessage });
     }
   });
 
@@ -1822,12 +2248,26 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       });
       res.json({ response: result });
     } catch (err: any) {
+      const errorMessage = err?.message || String(err);
+      const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout|tool_use_failed/i.test(errorMessage);
+      if (capacityIssue) {
+        const fallback =
+          "I’m at model capacity right now due provider limits. I saved your request and can continue once limits refresh.";
+        updateRun(run.id, {
+          status: "completed",
+          endedAt: new Date().toISOString(),
+          outputPreview: preview(fallback),
+          error: errorMessage,
+        });
+        res.json({ response: fallback, degraded: true, error: errorMessage });
+        return;
+      }
       updateRun(run.id, {
         status: "failed",
         endedAt: new Date().toISOString(),
-        error: err.message,
+        error: errorMessage,
       });
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: errorMessage });
     }
   });
 

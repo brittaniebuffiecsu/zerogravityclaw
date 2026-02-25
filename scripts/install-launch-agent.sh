@@ -47,6 +47,8 @@ install_agent() {
     <string>1</string>
     <key>GRAVITYCLAW_LAUNCHED_BY_AGENT</key>
     <string>1</string>
+    <key>GRAVITYCLAW_DISABLE_TELEGRAM</key>
+    <string>${GRAVITYCLAW_DISABLE_TELEGRAM:-0}</string>
     <key>BUILD_TYPE</key>
     <string>${BUILD_TYPE:-personal}</string>
   </dict>

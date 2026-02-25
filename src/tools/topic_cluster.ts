@@ -1,4 +1,4 @@
-import { Tool } from './tool';
+// Topic Clustering Tool (Placeholder)
 
 export function definition() {
   return {
@@ -10,7 +10,7 @@ export function definition() {
   };
 }
 
-export function execute(input) {
+export function execute(input: any) {
   // implement topic clustering logic here
   // return the clustered topics
 }

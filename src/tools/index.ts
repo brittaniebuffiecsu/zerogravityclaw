@@ -33,12 +33,15 @@ import { runBusinessScout } from "./business/scout.js";
 import { generateBusinessContent } from "./business/factory.js";
 import { generateOutreachEmail } from "./business/outreach.js";
 import { badBitchModeDefinition, badBitchMode } from "./bad-bitch-mode.js";
+import { aiLandscapeDefinition, aiLandscape } from "./ai-landscape.js";
+import { inboxPremiumDefinition, inboxPremium } from "./inbox-premium.js";
 import {
   terminalSpawnDefinition, terminalSpawn,
   terminalInputDefinition, terminalInput,
   terminalReadDefinition, terminalRead,
   terminalListDefinition, terminalList,
 } from "./terminal.js";
+import { optimizeMacDefinition, executeOptimizeMac } from "./optimize-mac.js";
 import { canUseTool, getAllowedToolNames } from "../subscription.js";
 
 // ── Tool Definitions (sent to LLM) ──────────────────────────────
@@ -67,10 +70,13 @@ export const toolDefinitions: ChatCompletionTool[] = [
   cloneVoiceDefinition,
   bossBriefDefinition,
   badBitchModeDefinition,
+  aiLandscapeDefinition,
+  inboxPremiumDefinition,
   terminalSpawnDefinition,
   terminalInputDefinition,
   terminalReadDefinition,
   terminalListDefinition,
+  optimizeMacDefinition,
   {
     type: "function",
     function: {
@@ -162,30 +168,33 @@ const toolHandlers: Record<string, ToolHandler> = {
   adjust_behavior: adjustBehavior,
   knowledge_tool: knowledgeTool,
   call_subordinate: callSubordinate,
-  create_custom_tool: createCustomTool,
-  sequential_thinking: sequentialThinking,
-  career_engine: (args) => careerEngine(args as { url: string; resumePath?: string }),
-  social_engine: (args) => socialEngine(args as { platform: string; action: string; topic?: string }),
-  brain_parser: (args) => brainParser(args as { urls: string[] }),
-  core_scheduler: (args) => coreScheduler(args as { action: string }),
-  speak_text: (args) => speakText(args as { text: string; voice?: string }),
-  clone_voice: (args) => cloneVoice(args as { name: string; description?: string; sampleFilePaths: string[] }),
-  boss_brief: (args) => bossBrief(args as { maxCount?: number }),
+  create_custom_tool: (args) => createCustomTool(args as any).then(() => "✅ Custom tool created successfully."),
+  sequential_thinking: (args) => sequentialThinking(args as any),
+  career_engine: (args) => careerEngine(args as any),
+  social_engine: (args) => socialEngine(args as any),
+  brain_parser: (args) => brainParser(args as any),
+  core_scheduler: (args) => coreScheduler(args as any),
+  speak_text: (args) => speakText(args as any),
+  clone_voice: (args) => cloneVoice(args as any).then(() => "✅ Voice cloned successfully."),
+  boss_brief: (args) => bossBrief(args as any),
   user_intelligence: () => runUserIntelligenceUpdate().then(() => "Intelligence cycle initiated, boo! I'm learning more about you now."),
   business_scout: (args) => runBusinessScout((args as any).topic),
   content_factory: (args) => generateBusinessContent((args as any).topic, (args as any).platform),
   outreach_engine: (args) => generateOutreachEmail((args as any).target, (args as any).context),
   bad_bitch_mode: (args) => badBitchMode(args as any),
-  terminal_spawn: terminalSpawn,
-  terminal_input: terminalInput,
-  terminal_read: terminalRead,
-  terminal_list: terminalList,
+  ai_landscape: (args) => aiLandscape(args as any),
+  inbox_premium: (args) => inboxPremium(args as any),
+  terminal_spawn: (args) => terminalSpawn(args as any),
+  terminal_input: (args) => terminalInput(args as any),
+  terminal_read: (args) => terminalRead(args as any),
+  terminal_list: () => terminalList(),
+  optimize_mac: executeOptimizeMac,
 };
 
 /**
  * Execute a tool by name with the given arguments.
  */
-export async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
+export async function executeTool(name: string, args: Record<string, unknown>, proposalId?: string): Promise<string> {
   const gate = canUseTool(name);
   if (!gate.allowed) {
     return `🔒 Tool "${name}" is locked in the current tier/build mode. ${gate.reason || ""}`.trim();
@@ -197,7 +206,9 @@ export async function executeTool(name: string, args: Record<string, unknown>): 
   }
 
   try {
-    return await handler(args);
+    // Pass proposalId to handlers that need it (like write_file)
+    const processedArgs = { ...args, proposalId };
+    return await handler(processedArgs);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return `Tool "${name}" failed: ${message}`;

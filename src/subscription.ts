@@ -93,6 +93,7 @@ const APP_STORE_BLOCKED_FEATURES: FeatureKey[] = [
   "command_execution",
   "desktop_automation",
   "autonomous_loops",
+  "custom_tools",
 ];
 
 const PLAN_DEFINITIONS: PlanDefinition[] = [
@@ -102,8 +103,8 @@ const PLAN_DEFINITIONS: PlanDefinition[] = [
     audience: "Individuals testing ZGC",
     monthlyUsd: 0,
     yearlyUsd: 0,
-    summary: "Core dashboard, planner, chat, and personal hub insights.",
-    features: ["core_dashboard", "chat", "planner", "personal_hub"],
+    summary: "Core dashboard + chat + planner with baseline model access (7 per category).",
+    features: ["core_dashboard", "chat", "planner", "personal_hub", "advanced_models"],
   },
   {
     id: "starter",
@@ -111,12 +112,13 @@ const PLAN_DEFINITIONS: PlanDefinition[] = [
     audience: "Solo operators",
     monthlyUsd: 19,
     yearlyUsd: 190,
-    summary: "Adds automations, knowledge tools, voice tools, and browser automation.",
+    summary: "Adds automations, knowledge tools, voice tools, and more unlocked models.",
     features: [
       "core_dashboard",
       "chat",
       "planner",
       "personal_hub",
+      "advanced_models",
       "automations",
       "knowledge_tools",
       "voice_tools",
@@ -208,6 +210,9 @@ const TOOL_FEATURE_MAP: Record<string, FeatureKey | null> = {
   core_scheduler: "automations",
   speak_text: "voice_tools",
   clone_voice: "voice_tools",
+  bad_bitch_mode: "custom_tools",
+  ai_landscape: "knowledge_tools",
+  inbox_premium: "knowledge_tools",
 };
 
 export function getBuildType(): BuildType {
@@ -263,8 +268,9 @@ export function resolveEntitlements(): EntitlementSnapshot {
   const godModeKeyValid = validateGodModeKey(key);
 
   const subscription = settings?.subscription || {};
-  const appStoreCompliant =
-    typeof subscription.appStoreCompliant === "boolean"
+  const appStoreCompliant = isPublicBuild
+    ? true
+    : typeof subscription.appStoreCompliant === "boolean"
       ? subscription.appStoreCompliant
       : getAppStoreCompliantDefault(buildType);
 

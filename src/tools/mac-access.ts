@@ -9,6 +9,8 @@ import { join, resolve, basename, dirname } from "path";
 import { homedir } from "os";
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
 import { security } from "../security.js";
+import { snapshotManager } from "../safety/snapshot.js";
+import { proposalRegistry } from "../proposals.js";
 
 const HOME = homedir();
 
@@ -205,7 +207,7 @@ export const writeFileDefinition: ChatCompletionTool = {
   },
 };
 
-export function writeLocalFile(args: Record<string, unknown>): string {
+export async function writeLocalFile(args: Record<string, unknown>): Promise<string> {
   const rawPath = String(args.path ?? "");
   const content = String(args.content ?? "");
   if (!rawPath) return "Error: No path provided.";
@@ -241,6 +243,21 @@ export function writeLocalFile(args: Record<string, unknown>): string {
     }
     const dir = dirname(filePath);
     mkdirSync(dir, { recursive: true });
+
+    // ── Trial Phase Snapshot (Phase 3 Stabilization) ─────────────
+    const proposalId = args.proposalId as string | undefined;
+    if (proposalId && fileExists) {
+      console.log(`📸 [Safety] Creating Trial Phase snapshot for ${filePath} (Proposal: ${proposalId})`);
+      const snapshotId = await snapshotManager.create(filePath, `Trial Phase edit for proposal ${proposalId}`);
+      if (snapshotId) {
+          // Link snapshot back to the proposal for automatic rollback
+          const proposal = proposalRegistry.getById(proposalId);
+          if (proposal) {
+              proposal.snapshotId = snapshotId;
+          }
+      }
+    }
+
     writeFileSync(filePath, content, "utf-8");
     return `✅ Written ${content.length} bytes to ${filePath}`;
   } catch (error) {

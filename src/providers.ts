@@ -6,6 +6,8 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
+import { getSettings } from "./dashboard/settings.js";
+import { getTopFreeModelsByType } from "./content-model-catalog.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const PROVIDERS_FILE = join(DATA_DIR, "providers.json");
@@ -56,15 +58,33 @@ export const BUILTIN_PROVIDERS: LlmProvider[] = [
       // ── Free Models ──
       "meta-llama/llama-4-maverick:free",
       "meta-llama/llama-4-scout:free",
+      "meta-llama/llama-3.3-70b-instruct:free",
       "google/gemini-2.5-flash-preview:free",
       "google/gemini-2.5-pro-exp-03-25:free",
       "google/gemini-2.0-flash-exp:free",
+      "google/gemma-3-12b-it:free",
+      "google/gemma-3-4b-it:free",
       "deepseek/deepseek-chat-v3-0324:free",
       "deepseek/deepseek-r1:free",
       "microsoft/mai-ds-r1:free",
+      "nvidia/nemotron-3-nano-30b-a3b:free",
+      "nvidia/nemotron-nano-12b-v2-vl:free",
+      "nvidia/nemotron-nano-9b-v2:free",
       "qwen/qwen3-235b-a22b:free",
       "qwen/qwen3-30b-a3b:free",
+      "qwen/qwen3-next-80b-a3b-instruct:free",
+      "qwen/qwen3-coder:free",
+      "qwen/qwen3-4b:free",
+      "qwen/qwen3-vl-235b-a22b-thinking",
+      "qwen/qwen3-vl-30b-a3b-thinking",
+      "z-ai/glm-4.5-air:free",
+      "google/gemma-3-27b-it:free",
+      "openai/gpt-oss-120b:free",
+      "openai/gpt-oss-20b:free",
+      "openrouter/free",
+      "stepfun/step-3.5-flash:free",
       "mistralai/mistral-small-3.1-24b-instruct:free",
+      "arcee-ai/trinity-large-preview:free",
       // ── Kimi K2.5 (Agent Swarm) ──
       "moonshotai/kimi-k2",
       "moonshotai/kimi-k2-instruct",
@@ -72,6 +92,8 @@ export const BUILTIN_PROVIDERS: LlmProvider[] = [
       "minimax/minimax-m1",
       "minimax/minimax-01",
       // ── Uncensored / Abliterated ──
+      "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+      "nousresearch/hermes-3-llama-3.1-405b:free",
       "cognitivecomputations/dolphin-mixtral-8x7b",
       "nousresearch/hermes-3-llama-3.1-405b",
       "huggingfaceh4/zephyr-orpo-141b-A35b-v0.1",
@@ -95,6 +117,42 @@ export const BUILTIN_PROVIDERS: LlmProvider[] = [
     supportsTools: true,
     supportsStreaming: true,
     defaultModel: "deepseek/deepseek-chat-v3-0324:free",
+  },
+  {
+    id: "huggingface-router",
+    name: "Hugging Face Router",
+    apiUrl: "https://router.huggingface.co/v1",
+    apiKeyEnvVar: "HF_TOKEN",
+    models: [
+      "Qwen/Qwen3.5-397B-A17B:cheapest",
+      "zai-org/GLM-5:cheapest",
+      "zai-org/GLM-4.7-Flash:cheapest",
+      "moonshotai/Kimi-K2.5:cheapest",
+      "deepseek-ai/DeepSeek-V3.2:cheapest",
+      "deepseek-ai/DeepSeek-R1:cheapest",
+      "openai/gpt-oss-120b:cheapest",
+      "google/gemma-3-27b-it:cheapest",
+      "meta-llama/Llama-3.3-70B-Instruct:cheapest",
+      "meta-llama/Llama-3.1-8B-Instruct:cheapest",
+      "Qwen/Qwen3-Coder-30B-A3B-Instruct:cheapest",
+      "Qwen/Qwen3-Coder-Next:cheapest",
+      "Qwen/Qwen2.5-Coder-7B-Instruct:cheapest",
+      "Qwen/Qwen2.5-7B-Instruct:cheapest",
+      "Qwen/Qwen3-32B:cheapest",
+      "Qwen/Qwen3-14B:cheapest",
+      "Qwen/Qwen3-VL-8B-Instruct:cheapest",
+      "Qwen/Qwen3-VL-4B-Instruct:cheapest",
+      "Qwen/Qwen3-VL-2B-Instruct:cheapest",
+      "zai-org/GLM-4.5V:cheapest",
+      "zai-org/GLM-4.6V-Flash:cheapest",
+      "deepseek-ai/DeepSeek-OCR:cheapest",
+      "ServiceNow-AI/Apriel-1.6-15b-Thinker:cheapest",
+    ],
+    isLocal: false,
+    enabled: true,
+    supportsTools: false,
+    supportsStreaming: true,
+    defaultModel: "Qwen/Qwen3.5-397B-A17B:cheapest",
   },
   {
     id: "venice",
@@ -287,6 +345,41 @@ class ProviderRegistry {
     return changed;
   }
 
+  private syncCatalogChatModels(): boolean {
+    const byProvider = new Map<string, Set<string>>();
+    const catalog = getTopFreeModelsByType();
+
+    for (const group of catalog) {
+      for (const model of group.models) {
+        if (model.endpoint !== "chat_completions" || !model.integrated) continue;
+        if (!byProvider.has(model.provider)) {
+          byProvider.set(model.provider, new Set<string>());
+        }
+        byProvider.get(model.provider)!.add(model.model);
+      }
+    }
+
+    let changed = false;
+    for (const provider of this.providers) {
+      const catalogModels = byProvider.get(provider.id);
+      if (!catalogModels || catalogModels.size === 0) continue;
+
+      const original = Array.isArray(provider.models) ? provider.models : [];
+      const merged = Array.from(new Set([...original, ...catalogModels]));
+      if (merged.length !== original.length) {
+        provider.models = merged;
+        changed = true;
+      }
+
+      if (provider.defaultModel && !provider.models.includes(provider.defaultModel)) {
+        provider.defaultModel = provider.models[0];
+        changed = true;
+      }
+    }
+
+    return changed;
+  }
+
   private load(): void {
     if (this.loaded) return;
     this.providers = [...BUILTIN_PROVIDERS];
@@ -297,8 +390,16 @@ class ProviderRegistry {
         for (const saved_prov of saved) {
           const existing = this.providers.find((p) => p.id === saved_prov.id);
           if (existing) {
-            // Merge saved state (enabled, apiUrl, models, etc.)
+            // Merge saved state (enabled/apiUrl/defaults), but preserve new built-in models.
+            const builtinModels = Array.isArray(existing.models) ? [...existing.models] : [];
             Object.assign(existing, saved_prov);
+            const savedModels = Array.isArray(saved_prov.models) ? saved_prov.models : [];
+            if (builtinModels.length > 0) {
+              existing.models = Array.from(new Set([...savedModels, ...builtinModels]));
+            }
+            if (existing.defaultModel && !existing.models.includes(existing.defaultModel)) {
+              existing.defaultModel = existing.models[0];
+            }
           } else {
             // Custom provider
             this.providers.push(saved_prov);
@@ -308,7 +409,7 @@ class ProviderRegistry {
         // Ignore corrupt file
       }
     }
-    if (this.sanitizeProviderModels()) {
+    if (this.syncCatalogChatModels() || this.sanitizeProviderModels()) {
       this.save();
     }
     this.loaded = true;
@@ -334,7 +435,29 @@ class ProviderRegistry {
   /** Check if a provider has an API key configured */
   hasApiKey(provider: LlmProvider): boolean {
     if (provider.isLocal) return true; // Local providers don't need API keys
-    return !!process.env[provider.apiKeyEnvVar];
+    const envKey = String(process.env[provider.apiKeyEnvVar] || "").trim();
+    if (envKey) return true;
+
+    if (provider.id === "huggingface-router") {
+      if (String(process.env.HUGGINGFACE_API_KEY || "").trim()) return true;
+    }
+
+    const settings = getSettings() as any;
+    const apiKeys = settings?.apiKeys || {};
+    const settingsMap: Record<string, string> = {
+      groq: "groq",
+      openrouter: "openRouter",
+      openai: "openai",
+      anthropic: "anthropic",
+      google: "gemini",
+      notebooklm: "gemini",
+      perplexity: "perplexity",
+      moonshot: "moonshot",
+      "huggingface-router": "huggingFace",
+    };
+    const settingsKey = settingsMap[provider.id];
+    if (!settingsKey) return false;
+    return Boolean(String(apiKeys?.[settingsKey] || "").trim());
   }
 
   /** Get provider by ID */

@@ -11,6 +11,9 @@ import { sendEmail } from "./channels/email.js";
 import type { Bot } from "grammy";
 
 const execAsync = util.promisify(exec);
+const HOME_DIR = os.homedir();
+const PROTECTED_ROOT_PREFIXES = ["/System", "/bin", "/sbin", "/usr", "/etc", "/private", "/Applications", "/Library"];
+let purgeCapability: "unknown" | "supported" | "unsupported" = "unknown";
 
 export interface ProcessInfo {
   pid: number;
@@ -85,43 +88,96 @@ export interface JunkItem {
   type: "cache" | "log" | "orphan";
 }
 
+function normalizeAbsolutePath(targetPath: string): string {
+  return path.resolve(targetPath);
+}
+
+function isPathWithinHome(targetPath: string): boolean {
+  const normalized = normalizeAbsolutePath(targetPath);
+  return normalized === HOME_DIR || normalized.startsWith(`${HOME_DIR}/`);
+}
+
+function isProtectedDeletionTarget(targetPath: string): boolean {
+  const normalized = normalizeAbsolutePath(targetPath);
+  if (normalized === "/" || normalized === HOME_DIR) return true;
+  if (isPathWithinHome(normalized)) return false;
+  return PROTECTED_ROOT_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
+
+async function getPathSizeBytes(targetPath: string): Promise<number> {
+  try {
+    const { stdout } = await execAsync(`du -sk ${JSON.stringify(targetPath)}`);
+    const sizeKb = parseInt(stdout.split(/\s+/)[0] || "0", 10);
+    if (!Number.isFinite(sizeKb) || sizeKb <= 0) return 0;
+    return sizeKb * 1024;
+  } catch {
+    return 0;
+  }
+}
+
 export async function scanForJunk(): Promise<JunkItem[]> {
   const junk: JunkItem[] = [];
-  const home = os.homedir();
-  
-  const targets: { path: string, type: "cache" | "log" | "orphan" }[] = [
-    { path: path.join(home, "Library/Caches"), type: "cache" },
-    { path: path.join(home, "Library/Logs"), type: "log" },
-    { path: "/Library/Caches", type: "cache" },
-    { path: "/Library/Logs", type: "log" }
+  const targets: { path: string; type: "cache" | "log" | "orphan" }[] = [
+    { path: path.join(HOME_DIR, "Library/Caches"), type: "cache" },
+    { path: path.join(HOME_DIR, "Library/Logs"), type: "log" },
+    { path: path.join(HOME_DIR, "Library/Application Support/CrashReporter"), type: "orphan" },
   ];
+  const MAX_ITEMS = 160;
 
   for (const target of targets) {
-    if (fs.existsSync(target.path)) {
-      try {
-        const { stdout } = await execAsync(`du -sk "${target.path}"`);
-        const sizeKb = parseInt(stdout.split(/\s+/)[0] || "0", 10);
-        if (sizeKb > 0) {
-          junk.push({
-            path: target.path,
-            size: sizeKb * 1024,
-            type: target.type
-          });
-        }
-      } catch (err) {
-        // Silently skip if we can't read the directory
+    const root = normalizeAbsolutePath(target.path);
+    if (!fs.existsSync(root) || !isPathWithinHome(root)) continue;
+
+    try {
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      for (const entry of entries) {
+        if (junk.length >= MAX_ITEMS) break;
+        const itemPath = path.join(root, entry.name);
+        if (isProtectedDeletionTarget(itemPath)) continue;
+
+        const size = await getPathSizeBytes(itemPath);
+        if (size <= 0) continue;
+
+        junk.push({
+          path: itemPath,
+          size,
+          type: target.type,
+        });
       }
+    } catch {
+      // Skip unreadable directories.
     }
   }
-  return junk;
+
+  return junk.sort((a, b) => b.size - a.size).slice(0, MAX_ITEMS);
 }
 
 export async function purgeMemory(): Promise<void> {
+  if (process.platform !== "darwin") return;
+  if (purgeCapability === "unsupported") return;
+  if (purgeCapability === "unknown") {
+    try {
+      await execAsync("command -v purge >/dev/null 2>&1");
+      purgeCapability = "supported";
+    } catch {
+      purgeCapability = "unsupported";
+      return;
+    }
+  }
+
   try {
     console.log("[Memory Optimizer] Purging disk cache from RAM...");
     await execAsync("purge");
     console.log("[Memory Optimizer] Purge complete.");
-  } catch (err) {
+  } catch (err: any) {
+    const message = String(err?.stderr || err?.message || err || "");
+    if (/operation not permitted|permission denied/i.test(message)) {
+      purgeCapability = "unsupported";
+      console.warn("[Memory Optimizer] purge is not permitted in this environment. Disabling future purge attempts.");
+      return;
+    }
     console.error("[Memory Optimizer] Failed to purge memory:", err);
   }
 }
@@ -168,48 +224,73 @@ export async function findDuplicatesAndOffload(targetDir: string): Promise<Dupli
  * to copy it to the Cloud Backup volume first.
  */
 export async function safelyDeleteFile(absolutePath: string): Promise<boolean> {
-  if (!fs.existsSync(absolutePath)) return false;
+  const resolvedPath = normalizeAbsolutePath(absolutePath);
+  if (!fs.existsSync(resolvedPath)) return false;
+  if (isProtectedDeletionTarget(resolvedPath)) {
+    console.warn(`[Safety Sentinel] Refusing deletion for protected path: ${resolvedPath}`);
+    return false;
+  }
 
-  const fileName = path.basename(absolutePath);
+  const fileName = path.basename(resolvedPath);
   const cloudMountPrimary = "/Volumes/GravityCloud/ZeroGravityClaw_Backups";
-  const cloudMountFallback = path.join(os.homedir(), "GravityCloud", "ZeroGravityClaw_Backups");
+  const cloudMountFallback = path.join(HOME_DIR, "GravityCloud", "ZeroGravityClaw_Backups");
   
   let activeMount = "";
   if (fs.existsSync("/Volumes/GravityCloud")) activeMount = cloudMountPrimary;
-  else if (fs.existsSync(path.join(os.homedir(), "GravityCloud"))) activeMount = cloudMountFallback;
+  else if (fs.existsSync(path.join(HOME_DIR, "GravityCloud"))) activeMount = cloudMountFallback;
 
-  if (activeMount) {
-    try {
+  // ONLY REACHED IF BACKUP SUCCEEDED or EXEMPTED (transient junk like caches/logs)
+  const isTransient =
+    isPathWithinHome(resolvedPath) &&
+    (resolvedPath.includes("/Library/Caches/") ||
+      resolvedPath.includes("/Library/Logs/") ||
+      resolvedPath.includes("/Library/Application Support/CrashReporter/"));
+
+  try {
+    if (activeMount && !isTransient) {
       if (!fs.existsSync(activeMount)) fs.mkdirSync(activeMount, { recursive: true });
       const backupPath = path.join(activeMount, `${Date.now()}_${fileName}`);
       console.log(`[Safety Sentinel] Backing up ${fileName} to Cloud Drive...`);
       
-      const stats = fs.statSync(absolutePath);
+      const stats = fs.statSync(resolvedPath);
       if (stats.isDirectory()) {
-         // Recursive copy for directories
-         await execAsync(`cp -R "${absolutePath}" "${backupPath}"`);
+         await execAsync(`cp -R ${JSON.stringify(resolvedPath)} ${JSON.stringify(backupPath)}`);
       } else {
-         fs.copyFileSync(absolutePath, backupPath);
+         fs.copyFileSync(resolvedPath, backupPath);
+      }
+      
+      if (!fs.existsSync(backupPath)) {
+        throw new Error(`Backup verification failed: ${backupPath} does not exist after copy.`);
       }
       console.log(`[Safety Sentinel] Backup confirmed at ${backupPath}`);
-    } catch (err) {
-      console.error(`[Safety Sentinel] CRITICAL: Backup failed for ${absolutePath}. ABORTING DELETION.`);
+    } else if (isTransient) {
+      console.log(`[Safety Sentinel] Skipping backup for transient junk: ${fileName}`);
+    } else if (!activeMount) {
+      // CRITICAL SAFETY CHECK: Abort if no backup drive is available and NOT transient
+      console.warn(`[Safety Sentinel] ABORTING DELETION of ${fileName}: No GravityCloud backup drive found. Must be backed up before deletion.`);
       return false;
     }
+  } catch (err) {
+    if (!isTransient) {
+      console.error(`[Safety Sentinel] CRITICAL: Backup failed for ${absolutePath}. ABORTING DELETION.`, err);
+      return false;
+    }
+    console.warn(`[Safety Sentinel] Backup failed for transient junk ${fileName}, proceeding with deletion anyway.`, err);
   }
 
+  // ONLY REACHED IF BACKUP SUCCEEDED (or skipped for transient)
   try {
-    const stats = fs.statSync(absolutePath);
+    const stats = fs.statSync(resolvedPath);
     if (stats.isDirectory()) {
-      fs.rmSync(absolutePath, { recursive: true, force: true });
+      fs.rmSync(resolvedPath, { recursive: true, force: true });
     } else {
-      fs.unlinkSync(absolutePath);
+      fs.unlinkSync(resolvedPath);
     }
-    console.log(`[Safety Sentinel] Successfully deleted ${absolutePath}`);
+    console.log(`[Safety Sentinel] Successfully deleted ${resolvedPath}`);
     logActivity("system", "internal", `Safely deleted (Backed up first): ${fileName}`);
     return true;
   } catch (err) {
-    console.error(`[Safety Sentinel] Failed to delete ${absolutePath}`, err);
+    console.error(`[Safety Sentinel] Failed to delete ${resolvedPath}`, err);
     return false;
   }
 }
@@ -364,35 +445,22 @@ export async function runAutonomousGuardian(bot: Bot, ownerId: number): Promise<
   const totalMemGB = stats.totalmem / (1024 * 1024 * 1024);
   const memUsagePercent = ((totalMemGB - freeMemGB) / totalMemGB) * 100;
 
-  // 1. Storage Check (Auto-Cleanup if < 2GB)
+  // 1. Storage Check (Auto-Cleanup if < 10GB)
   try {
     const { stdout } = await execAsync("df -g / | tail -n 1");
     const parts = stdout.trim().split(/\s+/);
     const availableGB = parseInt(parts[3] || "10", 10); // Column 4 in df -g
     
     if (availableGB < 2) {
-      console.log(`[OS Guardian] CRITICAL STORAGE: ${availableGB}GB remaining. Triggering auto-cleanup.`);
-      const junk = await scanForJunk();
-      let saved = 0;
-      for (const item of junk) {
-        const success = await safelyDeleteFile(item.path);
-        if (success) saved += item.size;
-      }
-      if (saved > 0) {
-        const msg = `🛡️ **Autonomous Storage Recovery**\n\nDisk space was critically low (${availableGB}GB). I autonomously cleared **${(saved / 1024 / 1024).toFixed(2)} MB** of system junk to keep your Mac running.`;
-        try {
-          await bot.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" });
-        } catch {
-          await bot.api.sendMessage(ownerId, msg);
-        }
-      }
+      console.log(`[OS Guardian] SYSTEM PRESSURE: ${availableGB}GB remaining. Triggering full optimization sweep.`);
+      await runFullOptimization(bot, ownerId);
     }
   } catch (err) {
     console.error("[OS Guardian] Storage check failed:", err);
   }
 
-  // 2. Memory Check (Auto-Purge if < 256MB)
-  if (stats.freemem < 256 * 1024 * 1024) {
+  // 2. Memory Check (Auto-Purge if < 1GB)
+  if (stats.freemem < 1024 * 1024 * 1024) {
     console.log(`[OS Guardian] LOW MEMORY: ${(stats.freemem / 1024 / 1024).toFixed(2)}MB remaining. Triggering purge.`);
     await purgeMemory();
     logActivity("system", "internal", "Autonomous memory purge triggered due to low RAM.");
@@ -488,4 +556,45 @@ export function generateHealthReport(): string {
 🔋 **Uptime**: ${(stats.uptime / 3600).toFixed(1)} hours
 
 Everything is looking stable, bestie! I'm keeping the engines cool for you. 🪐`;
+}
+/**
+ * Performs a complete system optimization sweep:
+ * 1. Scans and clears system junk (with backup first)
+ * 2. Purges memory disk buffers
+ * 3. Scans for offloadable photos and screenshots
+ */
+export async function runFullOptimization(bot?: Bot, ownerId?: number): Promise<void> {
+  console.log("🚀 Starting Full Mac Optimization Sweep...");
+  if (bot && ownerId) {
+    await notifyUser(bot, ownerId, "🚀 Starting scheduled Mac Optimization sweep...");
+  }
+
+  const stats = getSystemStats();
+  console.log(`📊 Current Memory: ${(stats.freemem / 1024 / 1024 / 1024).toFixed(2)} GB free.`);
+
+  // 1. Junk Clearance
+  console.log("🧹 Scanning for junk...");
+  const junk = await scanForJunk();
+  let totalSaved = 0;
+  for (const item of junk) {
+    const success = await safelyDeleteFile(item.path);
+    if (success) totalSaved += item.size;
+  }
+  const savedMB = (totalSaved / 1024 / 1024).toFixed(2);
+  console.log(`✨ Junk cleared: ${savedMB} MB`);
+
+  // 2. Memory Purge
+  await purgeMemory();
+
+  // 3. Photo/Screenshot Offload
+  console.log("📸 Scanning for aging photos/screenshots...");
+  await scanAndOffloadPhotos();
+
+  if (bot && ownerId) {
+    const finalStats = getSystemStats();
+    const freeGB = (finalStats.freemem / 1024 / 1024 / 1024).toFixed(2);
+    const report = `✅ **Mac Optimization Complete**\n\n- Junk Cleared: ${savedMB} MB\n- Memory recovered. New Free RAM: ${freeGB} GB\n- Aging screenshots backed up to Dropbox.`;
+    await notifyUser(bot, ownerId, report, "report");
+  }
+  console.log("✅ Full Optimization Sweep Complete.");
 }

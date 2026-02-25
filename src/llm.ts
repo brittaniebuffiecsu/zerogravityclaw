@@ -8,21 +8,161 @@ import OpenAI from "openai";
 import { config } from "./config.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { getSettings } from "./dashboard/settings.js";
+import { resolveEntitlements } from "./subscription.js";
+import { getBestUnlockedChatModelForTier, isChatModelAllowedForTier } from "./content-model-catalog.js";
 import { providerRegistry } from "./providers.js";
-import { getNextBestModel, recordFailure, recordSuccess, selectAdaptiveModel } from "./llm/router.js";
+import { getNextBestModel, getNextMostPowerfulFreeModel, recordFailure, recordSuccess, selectAdaptiveModel } from "./llm/router.js";
 import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
   ChatCompletion,
 } from "groq-sdk/resources/chat/completions.js";
 import { reportRuntimeStatus, updateSystemStatus } from "./dashboard/server.js";
-
-const groqClient = new Groq({ apiKey: config.groqApiKey });
+import { recordIncident } from "./safety/incidents.js";
 
 // Cache dynamically generated OpenAI-compatible clients
 const clients: Record<string, OpenAI> = {};
+const groqClients: Record<string, Groq> = {};
 let inFlightChatRequests = 0;
 const MAX_RECURSION = 5;
+const GROQ_KEY_SOFT_TPD = Math.max(1, Number(process.env.GROQ_KEY_SOFT_TPD || 450_000));
+const GROQ_KEY_HARD_TPD = Math.max(GROQ_KEY_SOFT_TPD + 1, Number(process.env.GROQ_KEY_HARD_TPD || 500_000));
+
+interface GroqKeyState {
+  key: string;
+  estimatedTokens: number;
+  cooldownUntil: number;
+  lastUsedAt: number;
+  lastError: string;
+  softWarnedAt: number;
+}
+
+const groqKeyState = new Map<string, GroqKeyState>();
+
+function parseApiKeyList(raw: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\n]/g)
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+function isUsableApiKey(value: string): boolean {
+  const key = String(value || "").trim();
+  if (!key) return false;
+  if (key === "gsk_disabled" || key === "sk_disabled") return false;
+  return key.length >= 20;
+}
+
+function ensureGroqKeyState(key: string): GroqKeyState {
+  const existing = groqKeyState.get(key);
+  if (existing) return existing;
+  const created: GroqKeyState = {
+    key,
+    estimatedTokens: 0,
+    cooldownUntil: 0,
+    lastUsedAt: 0,
+    lastError: "",
+    softWarnedAt: 0,
+  };
+  groqKeyState.set(key, created);
+  return created;
+}
+
+function getGroqClient(apiKey: string): Groq {
+  const cacheKey = `groq-${apiKey}`;
+  if (!groqClients[cacheKey]) {
+    groqClients[cacheKey] = new Groq({ apiKey });
+  }
+  return groqClients[cacheKey];
+}
+
+function getConfiguredGroqApiKeys(settings: ReturnType<typeof getSettings>): string[] {
+  const keys = new Set<string>();
+
+  for (const key of parseApiKeyList(String(process.env.GROQ_API_KEYS || ""))) {
+    if (isUsableApiKey(key)) keys.add(key);
+  }
+
+  const envSingle = String(process.env.GROQ_API_KEY || "").trim();
+  if (isUsableApiKey(envSingle)) keys.add(envSingle);
+
+  const settingsRaw = String(settings.apiKeys?.groq || "").trim();
+  for (const key of parseApiKeyList(settingsRaw)) {
+    if (isUsableApiKey(key)) keys.add(key);
+  }
+
+  if (isUsableApiKey(config.groqApiKey)) {
+    keys.add(config.groqApiKey);
+  }
+
+  return Array.from(keys);
+}
+
+function pickGroqApiKey(settings: ReturnType<typeof getSettings>, exclude: string[] = []): string | null {
+  const excludeSet = new Set(exclude);
+  const keys = getConfiguredGroqApiKeys(settings).filter((key) => !excludeSet.has(key));
+  if (keys.length === 0) return null;
+
+  const now = Date.now();
+  const available = keys
+    .map((key) => ensureGroqKeyState(key))
+    .filter((entry) => entry.cooldownUntil <= now && entry.estimatedTokens < GROQ_KEY_HARD_TPD)
+    .sort((a, b) => {
+      if (a.estimatedTokens !== b.estimatedTokens) return a.estimatedTokens - b.estimatedTokens;
+      return a.lastUsedAt - b.lastUsedAt;
+    });
+
+  if (available.length > 0) {
+    return available[0].key;
+  }
+
+  // As a fallback, choose the key with the shortest remaining cooldown.
+  const shortestCooldown = keys
+    .map((key) => ensureGroqKeyState(key))
+    .sort((a, b) => a.cooldownUntil - b.cooldownUntil)[0];
+  return shortestCooldown?.key || null;
+}
+
+function hasAlternativeGroqApiKey(settings: ReturnType<typeof getSettings>, currentKey: string): boolean {
+  return getConfiguredGroqApiKeys(settings).some((key) => key !== currentKey);
+}
+
+function markGroqKeyUsage(key: string, consumedTokens: number): void {
+  const state = ensureGroqKeyState(key);
+  state.estimatedTokens += Math.max(0, Math.round(consumedTokens));
+  state.lastUsedAt = Date.now();
+
+  if (state.estimatedTokens >= GROQ_KEY_SOFT_TPD && state.softWarnedAt === 0) {
+    state.softWarnedAt = Date.now();
+    reportRuntimeStatus({
+      state: "resource_risk",
+      severity: "warn",
+      source: "model-router",
+      message: `Groq key nearing quota limit. Preparing key rotation.`,
+      details: {
+        estimatedTokens: state.estimatedTokens,
+        softLimit: GROQ_KEY_SOFT_TPD,
+      },
+    });
+  }
+}
+
+function markGroqKeyRateLimit(key: string, errorMessage: string, retryAfterMs: number): void {
+  const state = ensureGroqKeyState(key);
+  const now = Date.now();
+  state.lastError = errorMessage;
+  state.lastUsedAt = now;
+
+  if (/tokens per day|TPD/i.test(errorMessage)) {
+    state.estimatedTokens = Math.max(state.estimatedTokens, GROQ_KEY_HARD_TPD);
+    state.cooldownUntil = Math.max(state.cooldownUntil, now + 12 * 60 * 60 * 1000);
+    return;
+  }
+
+  const cooldown = Math.max(5_000, retryAfterMs);
+  state.cooldownUntil = Math.max(state.cooldownUntil, now + cooldown);
+}
 
 function getOpenAIClient(provider: string, baseURL: string, apiKey: string, extraHeaders: Record<string, string> = {}) {
   if (!apiKey) return null;
@@ -36,6 +176,42 @@ function getOpenAIClient(provider: string, baseURL: string, apiKey: string, extr
     });
   }
   return clients[cacheKey];
+}
+
+function getSettingsApiKeyForProvider(providerId: string, settings: ReturnType<typeof getSettings>): string {
+  const keyMap: Record<string, keyof typeof settings.apiKeys> = {
+    groq: "groq",
+    openrouter: "openRouter",
+    openai: "openai",
+    anthropic: "anthropic",
+    google: "gemini",
+    notebooklm: "gemini",
+    perplexity: "perplexity",
+    moonshot: "moonshot",
+    "huggingface-router": "huggingFace",
+  };
+  const keyName = keyMap[providerId];
+  if (!keyName) return "";
+  return String(settings.apiKeys?.[keyName] || "").trim();
+}
+
+function resolveProviderApiKey(
+  provider: { id: string; apiKeyEnvVar: string; isLocal: boolean },
+  settings: ReturnType<typeof getSettings>,
+): string {
+  const envPrimary = String(process.env[provider.apiKeyEnvVar] || "").trim();
+  if (envPrimary) return envPrimary;
+
+  if (provider.id === "huggingface-router") {
+    const envAlt = String(process.env.HUGGINGFACE_API_KEY || "").trim();
+    if (envAlt) return envAlt;
+  }
+
+  const settingsValue = getSettingsApiKeyForProvider(provider.id, settings);
+  if (settingsValue) return settingsValue;
+
+  if (provider.isLocal) return "not-needed";
+  return "";
 }
 
 function sleep(ms: number): Promise<void> {
@@ -54,6 +230,16 @@ function isRetriableError(err: any): boolean {
 
   const message = String(err?.message || "");
   return /timeout|temporarily|overloaded|try again|rate[_\s-]?limit/i.test(message);
+}
+
+function isToolUseFormattingError(err: any): boolean {
+  const message = String(err?.message || err?.error?.message || "");
+  const code = String(err?.code || err?.error?.code || "");
+  return (
+    /tool_use_failed/i.test(code) ||
+    /failed to call a function/i.test(message) ||
+    /failed_generation/i.test(message)
+  );
 }
 
 function getRetryAfterMs(err: any, fallbackMs = 2000): number {
@@ -150,12 +336,37 @@ export interface ChatOptions {
  */
 export async function chat(options: ChatOptions): Promise<ChatCompletion> {
   const settings = getSettings();
-  const requestedModel = String(options.model || settings.model || config.model || "llama-3.1-8b-instant").trim();
+  const entitlements = resolveEntitlements();
+  let requestedModel = String(options.model || settings.model || config.model || "llama-3.1-8b-instant").trim();
+  if (!isChatModelAllowedForTier(requestedModel, entitlements.plan, entitlements.buildType)) {
+    const fallbackModel = getBestUnlockedChatModelForTier(entitlements.plan, entitlements.buildType);
+    reportRuntimeStatus({
+      state: "experiencing_issues",
+      severity: "warn",
+      source: "model-router",
+      message: `Model ${requestedModel} is not allowed for ${entitlements.plan} tier. Using ${fallbackModel}.`,
+      details: {
+        requestedModel,
+        fallbackModel,
+        plan: entitlements.plan,
+        buildType: entitlements.buildType,
+      },
+    });
+    requestedModel = fallbackModel;
+  }
   const isLean = Boolean(options.lean);
   const retryCount = options._retryCount || 0;
 
   if (retryCount >= MAX_RECURSION) {
-    throw new Error(`Maximum recursion depth (${MAX_RECURSION}) reached in chat function.`);
+    const lastMsg = options.messages?.[options.messages.length - 1]?.content || "unknown";
+    console.warn(`  🚨 [LLM] MAX_RECURSION (${MAX_RECURSION}) reached for query: "${String(lastMsg).slice(0, 50)}..."`);
+    console.warn(`  🛡️ [LLM] Forcing ultra-lean recovery flow (minimal context).`);
+    options.lean = true;
+    options.model = "llama-3.1-8b-instant";
+    // Strip messages to just the essentials if we're this deep
+    const lastUser = options.messages.filter(m => m.role === "user").pop();
+    options.messages = lastUser ? [lastUser] : options.messages.slice(-1);
+    options.tools = [];
   }
 
   const buildMessages = (leanMode: boolean) => {
@@ -190,6 +401,22 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
   });
 
   let modelToUse = routing.model;
+  if (!isChatModelAllowedForTier(modelToUse, entitlements.plan, entitlements.buildType)) {
+    const tierFallbackModel = getBestUnlockedChatModelForTier(entitlements.plan, entitlements.buildType);
+    reportRuntimeStatus({
+      state: "experiencing_issues",
+      severity: "warn",
+      source: "model-router",
+      message: `Auto/router model ${modelToUse} is outside ${entitlements.plan} tier. Using ${tierFallbackModel}.`,
+      details: {
+        selectedModel: modelToUse,
+        fallbackModel: tierFallbackModel,
+        plan: entitlements.plan,
+        buildType: entitlements.buildType,
+      },
+    });
+    modelToUse = tierFallbackModel;
+  }
   if (requestedModel === "auto" || routing.switched) {
     reportRuntimeStatus({
       state: routing.switched ? "running" : "attempting_to_run",
@@ -209,6 +436,10 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
 
   updateSystemStatus({ model: modelToUse });
 
+  const huggingFaceRouterKey = String(
+    settings.apiKeys.huggingFace || process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || "",
+  ).trim();
+
   // Map prefixes to providers, base URLs, and their required API key
   const providers = {
     "openai/": { url: "https://api.openai.com/v1", key: settings.apiKeys.openai },
@@ -223,6 +454,7 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
     "nousresearch/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
     "liquid/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
     "cohere/": { url: "https://api.openrouter.ai/api/v1", key: settings.apiKeys.openRouter },
+    "Qwen/": { url: "https://router.huggingface.co/v1", key: huggingFaceRouterKey },
   } as const;
 
   const retryWithDelay = async (newOptions: ChatOptions, delayMs = 2000): Promise<ChatCompletion> => {
@@ -259,66 +491,99 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
     let matchingProvider: { url: string; key: string } | null = null;
     let prefixKey = "";
 
-    // ── Provider Registry Resolution (local/explicit providers) ─────────
+    // ── Provider Registry Resolution (any enabled explicit provider) ─────
     const registryMatch = providerRegistry.resolveProvider(modelToUse);
-    if (registryMatch && (registryMatch.provider.isLocal || registryMatch.provider.id === "groq")) {
+    if (registryMatch && registryMatch.provider.id !== "groq") {
       const provider = registryMatch.provider;
-      const localApiKey = process.env[provider.apiKeyEnvVar] || config.groqApiKey || "not-needed";
+      const providerApiKey = resolveProviderApiKey(provider, settings);
 
-      if (provider.id !== "groq") {
-        const client = getOpenAIClient(provider.id, provider.apiUrl, localApiKey);
-        if (client) {
-          try {
-            const response = await client.chat.completions.create({
-              model: registryMatch.model,
-              max_tokens: options.maxTokens ?? 4096,
-              messages: messages as any,
-              tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
+      if (!providerApiKey) {
+        reportRuntimeStatus({
+          state: "experiencing_issues",
+          severity: "warn",
+          source: "model-router",
+          message: `API key missing for provider ${provider.name}. Falling back to llama-3.1-8b-instant.`,
+          details: { providerId: provider.id, model: modelToUse },
+        });
+        return chat({ ...options, model: "llama-3.1-8b-instant", _retryCount: (options._retryCount || 0) + 1 });
+      }
+
+      const extraHeaders: Record<string, string> = provider.id === "openrouter"
+        ? {
+            "HTTP-Referer": "https://github.com/gravityclaw",
+            "X-Title": "ZeroZeroGravityClaw",
+          }
+        : {};
+
+      const client = getOpenAIClient(provider.id, provider.apiUrl, providerApiKey, extraHeaders);
+      if (client) {
+        try {
+          const response = await client.chat.completions.create({
+            model: registryMatch.model,
+            max_tokens: options.maxTokens ?? 4096,
+            messages: messages as any,
+            tools:
+              provider.supportsTools && options.tools && options.tools.length > 0
+                ? (options.tools as any)
+                : undefined,
+          });
+
+          const usage = extractUsageMetrics(response, messages);
+          recordSuccess(modelToUse, {
+            latencyMs: Date.now() - requestStart,
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+          });
+
+          return response as unknown as ChatCompletion;
+        } catch (providerErr: any) {
+          const status = normalizeStatus(providerErr);
+          recordFailure(modelToUse, {
+            status,
+            error: providerErr?.message,
+            retryAfterMs: getRetryAfterMs(providerErr, 2500),
+            latencyMs: Date.now() - requestStart,
+            inputTokens: estimatedTokens,
+          });
+
+          const retryCount = options._retryCount || 0;
+          if (isToolUseFormattingError(providerErr) && options.tools && options.tools.length > 0 && retryCount < 2) {
+            reportRuntimeStatus({
+              state: "experiencing_issues",
+              severity: "warn",
+              source: "model-router",
+              message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
+              details: { error: providerErr?.message, status, retryCount: retryCount + 1, providerId: provider.id },
+            });
+            return retryWithDelay(
+              { ...options, tools: undefined, _retryCount: retryCount + 1 },
+              getRetryAfterMs(providerErr, 1200),
+            );
+          }
+
+          if (isRetriableError(providerErr) && retryCount < 2) {
+            const nextModel = getNextBestModel(modelToUse, {
+              inputText: lastUserText,
+              estimatedTokens,
+              queueDepth: inFlightChatRequests,
+              toolsCount: options.tools?.length || 0,
+              leanMode: isLean,
+              maxTokens: options.maxTokens ?? 4096,
             });
 
-            const usage = extractUsageMetrics(response, messages);
-            recordSuccess(modelToUse, {
-              latencyMs: Date.now() - requestStart,
-              inputTokens: usage.inputTokens,
-              outputTokens: usage.outputTokens,
-            });
-
-            return response as unknown as ChatCompletion;
-          } catch (localErr: any) {
-            const status = normalizeStatus(localErr);
-            recordFailure(modelToUse, {
-              status,
-              error: localErr?.message,
-              retryAfterMs: getRetryAfterMs(localErr, 2500),
-              latencyMs: Date.now() - requestStart,
-              inputTokens: estimatedTokens,
-            });
-
-            const retryCount = options._retryCount || 0;
-            if (isRetriableError(localErr) && retryCount < 2) {
-              const nextModel = getNextBestModel(modelToUse, {
-                inputText: lastUserText,
-                estimatedTokens,
-                queueDepth: inFlightChatRequests,
-                toolsCount: options.tools?.length || 0,
-                leanMode: isLean,
-                maxTokens: options.maxTokens ?? 4096,
+            if (nextModel !== modelToUse) {
+              reportRuntimeStatus({
+                state: "experiencing_issues",
+                severity: "warn",
+                source: "model-router",
+                message: `Model ${modelToUse} failed on ${provider.name}. Retrying with ${nextModel}.`,
+                details: { error: providerErr?.message, status, retryCount: retryCount + 1, providerId: provider.id },
               });
 
-              if (nextModel !== modelToUse) {
-                reportRuntimeStatus({
-                  state: "experiencing_issues",
-                  severity: "warn",
-                  source: "model-router",
-                  message: `Local model ${modelToUse} failed. Retrying with ${nextModel}.`,
-                  details: { error: localErr?.message, status, retryCount: retryCount + 1 },
-                });
-
-                return retryWithDelay(
-                  { ...options, model: nextModel, _retryCount: retryCount + 1 },
-                  getRetryAfterMs(localErr, 1500),
-                );
-              }
+              return retryWithDelay(
+                { ...options, model: nextModel, _retryCount: retryCount + 1 },
+                getRetryAfterMs(providerErr, 1500),
+              );
             }
           }
         }
@@ -366,16 +631,25 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
       }
 
       let finalModelString = modelToUse;
-      if (url !== "https://openrouter.ai/api/v1" && modelToUse.startsWith(prefixKey)) {
+      const shouldStripPrefix =
+        url !== "https://openrouter.ai/api/v1" &&
+        !url.includes("router.huggingface.co") &&
+        modelToUse.startsWith(prefixKey);
+      if (shouldStripPrefix) {
         finalModelString = modelToUse.replace(prefixKey, "");
       }
+
+      const supportsDynamicTools = !url.includes("router.huggingface.co");
 
       try {
         const response = await client.chat.completions.create({
           model: finalModelString,
           max_tokens: options.maxTokens ?? 4096,
           messages: messages as any,
-          tools: options.tools && options.tools.length > 0 ? (options.tools as any) : undefined,
+          tools:
+            supportsDynamicTools && options.tools && options.tools.length > 0
+              ? (options.tools as any)
+              : undefined,
         });
 
         const usage = extractUsageMetrics(response, messages);
@@ -397,6 +671,21 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
         });
 
         const retryCount = options._retryCount || 0;
+        if (isToolUseFormattingError(err) && options.tools && options.tools.length > 0 && retryCount < 2) {
+          reportRuntimeStatus({
+            state: "experiencing_issues",
+            severity: "warn",
+            source: "model-router",
+            message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
+            details: { status, retryCount: retryCount + 1, error: err?.message },
+          });
+
+          return retryWithDelay(
+            { ...options, tools: undefined, _retryCount: retryCount + 1 },
+            getRetryAfterMs(err, 1200),
+          );
+        }
+
         if (isRetriableError(err) && retryCount < 2) {
           const nextModel = getNextBestModel(modelToUse, {
             inputText: lastUserText,
@@ -428,11 +717,39 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
     }
 
     // ── Native Groq ──────────────────────────────────────────────
+    const selectedGroqKey = pickGroqApiKey(settings);
+    if (!selectedGroqKey) {
+      const freeFallback =
+        getNextMostPowerfulFreeModel(modelToUse, { avoidCurrentProvider: true }) ||
+        getNextMostPowerfulFreeModel(modelToUse);
+      reportRuntimeStatus({
+        state: "experiencing_issues",
+        severity: "warn",
+        source: "model-router",
+        message: freeFallback
+          ? `No Groq API key configured/available. Switching to ${freeFallback}.`
+          : "No Groq API key configured/available and no fallback model was found.",
+        details: {
+          model: modelToUse,
+          groqKeysConfigured: getConfiguredGroqApiKeys(settings).length,
+        },
+      });
+
+      if (freeFallback && freeFallback !== modelToUse && (options._retryCount || 0) < 2) {
+        return retryWithDelay({ ...options, model: freeFallback, lean: true, _retryCount: (options._retryCount || 0) + 1 }, 1000);
+      }
+      throw new Error("No Groq API key available. Configure GROQ_API_KEY or GROQ_API_KEYS.");
+    }
+
+    const groqClient = getGroqClient(selectedGroqKey);
+
     try {
       const payloadMessages = buildMessages(isLean);
       const totalChars = JSON.stringify(payloadMessages).length;
-      console.log(`  🚀 [Groq Request] model: ${modelToUse}, messages: ${payloadMessages.length}, total_chars: ${totalChars}, lean: ${isLean}`);
-      
+      console.log(
+        `  🚀 [Groq Request] model: ${modelToUse}, messages: ${payloadMessages.length}, total_chars: ${totalChars}, lean: ${isLean}`,
+      );
+
       const response = await groqClient.chat.completions.create({
         model: modelToUse,
         max_tokens: options.maxTokens ?? 4096,
@@ -441,6 +758,7 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
       });
 
       const usage = extractUsageMetrics(response, messages);
+      markGroqKeyUsage(selectedGroqKey, usage.inputTokens + usage.outputTokens);
       recordSuccess(modelToUse, {
         latencyMs: Date.now() - requestStart,
         inputTokens: usage.inputTokens,
@@ -452,6 +770,7 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
       const status = normalizeStatus(err);
       const retryCount = options._retryCount || 0;
       const errorMessage = String(err?.message || "");
+      const retryAfterMs = getRetryAfterMs(err, 2500);
       const isSizeError = status === 413 || /too large|context[_\s]?length|max[_\s]?tokens/i.test(errorMessage);
       const isRateLimit = status === 429 || /rate[_\s-]?limit|tokens per|TPM|RPD|TPD/i.test(errorMessage);
       const isTpdLimit = status === 429 && /tokens per day|TPD/i.test(errorMessage);
@@ -459,10 +778,85 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
       recordFailure(modelToUse, {
         status,
         error: errorMessage,
-        retryAfterMs: getRetryAfterMs(err, 2500),
+        retryAfterMs,
         latencyMs: Date.now() - requestStart,
         inputTokens: estimatedTokens,
       });
+
+      if (isRateLimit) {
+        markGroqKeyRateLimit(selectedGroqKey, errorMessage, retryAfterMs);
+      }
+
+      if (isToolUseFormattingError(err) && options.tools && options.tools.length > 0 && retryCount < 2) {
+        reportRuntimeStatus({
+          state: "experiencing_issues",
+          severity: "warn",
+          source: "model-router",
+          message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
+          details: {
+            status,
+            model: modelToUse,
+            retryCount: retryCount + 1,
+          },
+        });
+        return await retryWithDelay(
+          { ...options, tools: undefined, _retryCount: retryCount + 1 },
+          Math.min(3000, Math.max(800, retryAfterMs)),
+        );
+      }
+
+      if (isRateLimit && hasAlternativeGroqApiKey(settings, selectedGroqKey) && retryCount < 3) {
+        reportRuntimeStatus({
+          state: "resource_risk",
+          severity: "warn",
+          source: "model-router",
+          message: `Rate/quota hit on active Groq key. Rotating to another key for ${modelToUse}.`,
+          details: {
+            model: modelToUse,
+            retryAfterMs,
+            retryCount: retryCount + 1,
+          },
+        });
+        return await retryWithDelay(
+          { ...options, _retryCount: retryCount + 1 },
+          Math.min(3000, Math.max(500, retryAfterMs)),
+        );
+      }
+
+      if (isTpdLimit) {
+        const pauseMs = getRetryAfterMs(err, 60_000);
+        const retryCount = options._retryCount || 0;
+        const freeFallback =
+          getNextMostPowerfulFreeModel(modelToUse, { avoidCurrentProvider: true }) ||
+          getNextMostPowerfulFreeModel(modelToUse);
+        reportRuntimeStatus({
+          state: "resource_risk",
+          severity: "warn",
+          source: "model-router",
+          message: freeFallback
+            ? `Provider quota exhausted for ${modelToUse}. Switching to free fallback ${freeFallback}.`
+            : `Provider quota exhausted for ${modelToUse}. Entering conservation mode.`,
+          details: {
+            status,
+            model: modelToUse,
+            retryAfterMs: pauseMs,
+            freeFallback: freeFallback || "",
+          },
+        });
+        recordIncident("alert", "llm:quota", `Quota exhausted for ${modelToUse}.`, {
+          retryAfterMs: pauseMs,
+          freeFallback: freeFallback || "",
+          error: errorMessage.slice(0, 500),
+        });
+
+        if (freeFallback && retryCount < 2 && freeFallback !== modelToUse) {
+          return await retryWithDelay(
+            { ...options, model: freeFallback, lean: true, _retryCount: retryCount + 1 },
+            Math.min(10_000, Math.max(2_000, pauseMs)),
+          );
+        }
+        throw err;
+      }
 
       if (isRateLimit && retryCount < 3) {
         if (!isLean) {
@@ -510,6 +904,11 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
             message: `Model ${modelToUse} failed. Retrying with ${nextModel}.`,
             details: { status, retryCount: retryCount + 1, error: err?.message },
           });
+
+          if (retryCount > MAX_RECURSION + 1) {
+            console.error(`  ❌ CRITICAL: LLM retry limit exhausted (${retryCount}). Aborting request.`);
+            throw err;
+          }
 
           return await retryWithDelay(
             { ...options, model: nextModel, _retryCount: retryCount + 1 },

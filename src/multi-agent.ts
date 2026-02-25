@@ -4,6 +4,7 @@
 
 import os from "os";
 import { chat } from "./llm.js";
+import { getRouterPressure } from "./llm/router.js";
 import {
   getCoordinatorPrompt,
   getWorkerPrompt,
@@ -149,12 +150,12 @@ const CLOUD_MAX_SUBTEAM_WORKERS = 10;
 const BASE_VOTE_APPROVAL_MIN = 5;
 
 const COLLABORATION_TRIGGER_PATTERNS = [
-  /\b(code|coding|build|debug|refactor|deploy|software|api|database|schema|sql|migration|architecture)\b/i,
-  /\b(brainstorm|design|ui|ux|content|copy|creative|research|analysis|strategy|roadmap|planning)\b/i,
-  /\b(project|product|workflow|automation|proposal|report)\b/i,
+  /\b(coding council|council of minds|coding council of apps|work with the others|with the others first)\b/i,
+  /\b(collaborate|collaboration|multi-agent|multi agent|subagent|sub-agent|swarm|team up)\b/i,
+  /\b(run this with (the )?team|delegate to subagents|use the council)\b/i,
 ];
 
-const URGENT_PATTERNS = /\b(urgent|asap|time[-\s]?sensitive|deadline|today|immediately|rush)\b/i;
+const URGENT_PATTERNS = /\b(urgent|asap|time[-\s]?sensitive|deadline|immediately|rush|by\s+today|due\s+today|today\s+deadline)\b/i;
 
 const DANGER_SIGNAL_PATTERNS = [
   /\brm\s+-rf\b/i,
@@ -212,8 +213,21 @@ function parseJson<T>(raw: string): T | null {
   }
 }
 
-function truncate(value: string, max = 240): string {
-  const clean = value.replace(/\s+/g, " ").trim();
+function truncate(value: unknown, max = 240): string {
+  let text = "";
+  if (typeof value === "string") {
+    text = value;
+  } else if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    text = String(value);
+  } else if (value && typeof value === "object") {
+    try {
+      text = JSON.stringify(value);
+    } catch {
+      text = "";
+    }
+  }
+
+  const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return "";
   if (clean.length <= max) return clean;
   return `${clean.slice(0, max - 1)}…`;
@@ -437,6 +451,7 @@ function requiresUrgentParallelSupport(userMessage: string): boolean {
 }
 
 function collaborationRequired(userMessage: string): boolean {
+  if (getRouterPressure().rateLimitEmergency) return false;
   return requiresCollectiveWorkflow(userMessage) || requiresUrgentParallelSupport(userMessage);
 }
 
@@ -469,7 +484,7 @@ function buildCollaborativeSubtask(id: number, roleName: string, userMessage: st
       `Explicitly include edge cases, failure modes, and stress-test considerations.\n` +
       `User request: ${userMessage}`,
     expertRole: role,
-    model: resolveModel("llama-3.1-8b-instant"),
+    model: "auto",
   };
 }
 
@@ -652,7 +667,7 @@ async function recoverIdeaPackWithExtractor(role: string, rawOutput: string): Pr
       },
     ],
     maxTokens: 1400,
-    model: resolveModel("llama-3.1-8b-instant"),
+    model: "auto",
   });
   const extracted = response.choices[0]?.message?.content ?? "";
   const parsed = parseWorkerIdeaPack(extracted, role);
@@ -809,7 +824,7 @@ async function buildTopTenOptions(
       },
     ],
     maxTokens: 3200,
-    model: resolveModel("llama-3.1-8b-instant"),
+    model: "auto",
   });
 
   const raw = response.choices[0]?.message?.content ?? "";
@@ -877,7 +892,7 @@ async function mainAgentApprovalAndPolish(
       },
     ],
     maxTokens: 4096,
-    model: resolveModel("llama-3.1-8b-instant"),
+    model: "auto",
   });
 
   const raw = response.choices[0]?.message?.content ?? "";
@@ -917,7 +932,7 @@ async function polishWithMainAgent(userMessage: string, draft: string): Promise<
       },
     ],
     maxTokens: 4096,
-    model: resolveModel("llama-3.1-8b-instant"),
+    model: "auto",
   });
   const polished = response.choices[0]?.message?.content?.trim() || "";
   return polished || draft;
@@ -1143,6 +1158,7 @@ export async function analyzeTask(userMessage: string): Promise<CoordinatorDecis
       { role: "user", content: userMessage },
     ],
     maxTokens: 1024,
+    model: "auto",
   });
 
   const text = response.choices[0]?.message?.content ?? "";
@@ -1161,7 +1177,7 @@ export async function analyzeTask(userMessage: string): Promise<CoordinatorDecis
           `Use the ${member.name} persona to support this request with elite depth. ` +
           `Build actionable guidance, score priorities, and include a short implementation plan.`,
         expertRole: member.name,
-        model: resolveModel("llama-3.1-8b-instant"),
+        model: "auto",
       }));
       return enforceCollaborationPolicy({
         mode: "multi",
@@ -1229,7 +1245,7 @@ export async function analyzeTask(userMessage: string): Promise<CoordinatorDecis
         title: `${member.name} fallback assist`,
         prompt: `Respond as ${member.name} with high-depth practical guidance and execution steps.`,
         expertRole: member.name,
-        model: resolveModel("llama-3.1-8b-instant"),
+        model: "auto",
       }));
       return enforceCollaborationPolicy({
         mode: "multi",
@@ -1516,6 +1532,7 @@ async function reviewWork(subtask: Subtask, workerOutput: string): Promise<Revie
       },
     ],
     maxTokens: 1024,
+    model: "auto",
   });
 
   const text = response.choices[0]?.message?.content ?? "";
@@ -1585,6 +1602,7 @@ async function synthesize(originalRequest: string, results: WorkerResult[]): Pro
       },
     ],
     maxTokens: 4096,
+    model: "auto",
   });
 
   const final = response.choices[0]?.message?.content ?? "(synthesis failed)";
@@ -1602,6 +1620,17 @@ async function synthesize(originalRequest: string, results: WorkerResult[]): Pro
  * Coordinator → Workers (parallel, expert-routed) → Reviewer → (Revision) → Synthesizer
  */
 export async function runMultiAgent(userMessage: string, precomputedDecision?: CoordinatorDecision): Promise<string> {
+  const pressure = getRouterPressure();
+  if (pressure.rateLimitEmergency) {
+    const waitSeconds = Math.max(15, Math.ceil(pressure.suggestedPauseMs / 1000));
+    logActivity("system", "internal", "Multi-agent pipeline skipped due router pressure.", {
+      reason: pressure.reason,
+      cooldownModels: pressure.cooldownModels,
+      waitSeconds,
+    });
+    return `⚠️ Multi-agent swarm paused while rate limits recover. Retry in ~${waitSeconds}s.`;
+  }
+
   console.log("\n  🤖 Multi-Agent Expert Pipeline Starting…");
   logActivity("system", "internal", "Multi-agent expert pipeline started");
 

@@ -19,6 +19,8 @@ import { setAgentControls } from "./dashboard/control-center.js";
 import { execSync } from "child_process";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
+import { proposalRegistry } from "./proposals.js";
+import { InlineKeyboard } from "grammy";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -46,6 +48,29 @@ export async function sendAdminNotification(message: string): Promise<boolean> {
     return true;
   } catch (err) {
     console.error(`  ⚠️ Failed to send admin notification: ${err}`);
+    return false;
+  }
+}
+
+/**
+ * Sends a proposal for user approval with inline buttons.
+ */
+export async function sendProposalNotification(proposalId: string, text: string): Promise<boolean> {
+  const adminId = config.allowedUserIds[0];
+  if (!adminId) return false;
+
+  const keyboard = new InlineKeyboard()
+    .text("✅ Approve", `approve:${proposalId}`)
+    .text("❌ Reject", `reject:${proposalId}`);
+
+  try {
+    await bot.api.sendMessage(adminId, text, { 
+      parse_mode: "Markdown", 
+      reply_markup: keyboard 
+    });
+    return true;
+  } catch (err) {
+    console.error(`  ⚠️ Failed to send proposal notification: ${err}`);
     return false;
   }
 }
@@ -194,6 +219,31 @@ bot.command("killswitch", async (ctx) => {
     }, 1000);
   } catch (err: any) {
     await ctx.reply(`❌ Killswitch uninstallation failed: ${err.message}`);
+  }
+});
+
+// ── Callback Query Handlers (HITL Proposals) ─────────────────────
+bot.on("callback_query:data", async (ctx) => {
+  const data = ctx.callbackQuery.data;
+  const [action, id] = data.split(":");
+
+  if (action === "approve") {
+    const success = await proposalRegistry.approve(id!);
+    if (success) {
+      await ctx.answerCallbackQuery("Proposal approved! Executing...");
+      await ctx.editMessageText(`${ctx.callbackQuery.message?.text}\n\n✅ **Approved & Executing**`);
+      await proposalRegistry.executeProposal(id!);
+    } else {
+      await ctx.answerCallbackQuery("Failed to approve proposal.");
+    }
+  } else if (action === "reject") {
+    const success = await proposalRegistry.reject(id!);
+    if (success) {
+      await ctx.answerCallbackQuery("Proposal rejected.");
+      await ctx.editMessageText(`${ctx.callbackQuery.message?.text}\n\n❌ **Rejected**`);
+    } else {
+      await ctx.answerCallbackQuery("Failed to reject proposal.");
+    }
   }
 });
 

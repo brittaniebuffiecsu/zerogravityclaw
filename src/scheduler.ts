@@ -7,10 +7,15 @@ import { runSoloAgent } from "./agent.js";
 import { logActivity } from "./dashboard/activity-log.js";
 import { getSettings, updateSettings, type AutomationRule } from "./dashboard/settings.js";
 import { addRun, updateRun } from "./dashboard/control-center.js";
-import { runAutonomousGuardian, scanAndOffloadPhotos, generateHealthReport, notifyUser } from "./mac-optimizer.js";
+import { runAutonomousGuardian, scanAndOffloadPhotos, generateHealthReport, notifyUser, runFullOptimization } from "./mac-optimizer.js";
 import { proactiveDaemonTick } from "./tools/core-scheduler.js";
 import { runUserIntelligenceUpdate } from "./tools/user-intelligence.js";
 import { reportRuntimeStatus } from "./dashboard/server.js";
+import { CORE_IDLE_SUBAGENT_NAMES } from "./elite-agent-team.js";
+import { runEliteGuardAudit } from "./codebase-guardian.js";
+import { proposalRegistry } from "./proposals.js";
+import { sendProposalNotification, sendAdminNotification } from "./bot.js";
+import { getRouterPressure } from "./llm/router.js";
 
 import { TaskManager } from "./dashboard-server/core/TaskManager.js";
 
@@ -18,6 +23,7 @@ let botInstance: Bot | null = null;
 let ownerId: number | null = null;
 let taskManagerInstance: TaskManager | null = null;
 const activeJobs: Map<string, cron.ScheduledTask> = new Map();
+let lastPressureGuardNoticeAt = 0;
 
 export interface SchedulerRuntimeConfig {
   schedulerEnabled: boolean;
@@ -32,6 +38,38 @@ const runtimeConfig: SchedulerRuntimeConfig = {
   osGuardianEnabled: true,
   deepCleanupEnabled: true,
 };
+const IDLE_AUTONOMY_SYSTEM_PROMPT = [
+  "You are Tiffanie (ZGC) running an autonomous idle-cycle check because no tasks are currently listed.",
+  "Stay proactive and helpful, and keep recommendations concrete.",
+  `If delegation is required, restrict idle-cycle delegation to these four core subagents only: ${CORE_IDLE_SUBAGENT_NAMES.join(", ")}.`,
+].join(" ");
+
+function shouldPauseLlmAutonomy(scope: string): boolean {
+  const pressure = getRouterPressure();
+  if (!pressure.rateLimitEmergency) return false;
+
+  const now = Date.now();
+  if (now - lastPressureGuardNoticeAt > 60_000) {
+    lastPressureGuardNoticeAt = now;
+    const waitSeconds = Math.max(15, Math.ceil(pressure.suggestedPauseMs / 1000));
+    reportRuntimeStatus({
+      state: "resource_risk",
+      severity: "warn",
+      source: "scheduler",
+      message: `Paused ${scope} while model providers recover from rate limits.`,
+      details: {
+        waitSeconds,
+        cooldownModels: pressure.cooldownModels,
+      },
+    });
+    logActivity("system", "internal", `Scheduler paused ${scope} due model rate limits.`, {
+      waitSeconds,
+      cooldownModels: pressure.cooldownModels,
+    });
+  }
+
+  return true;
+}
 
 function refreshAutomationJobs(): void {
   for (const job of activeJobs.values()) {
@@ -85,14 +123,23 @@ export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManage
   // Load and start any existing automations
   refreshAutomationJobs();
 
-  // Start the absolute background OS Guardian (every 5 minutes)
-  cron.schedule("*/5 * * * *", async () => {
+  // Start the background OS Guardian (every 30 minutes, Sentinel covers high-freq)
+  cron.schedule("*/30 * * * *", async () => {
     if (!runtimeConfig.schedulerEnabled || !runtimeConfig.osGuardianEnabled) return;
     try {
-      await runAutonomousGuardian(botInstance!, ownerId!);
-      reportRuntimeStatus({ message: "Autonomous Guardian run successful." });
+      console.log("⏰ [Scheduler] Proposing OS Guardian performance check...");
+      proposalRegistry.propose({
+        type: "maintenance",
+        category: "system",
+        description: "Execute OS Guardian performance optimization.",
+        impact: "Analyzes system load and rogue processes, optimizes performance.",
+        action: {
+          type: "callback",
+          target: "runAutonomousGuardian"
+        }
+      });
     } catch (err: any) {
-      console.error("  ❌ Autonomous Guardian failed:", err.message);
+      console.error("  ❌ OS Guardian proposal failed:", err.message);
     }
   });
 
@@ -106,9 +153,30 @@ export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManage
     }
   });
 
+  // Start the Full Mac Optimization Sweep (Weekly Proactive Maintenance)
+  cron.schedule("0 3 * * 0", async () => {
+    if (!runtimeConfig.schedulerEnabled) return;
+    try {
+      console.log("⏰ Sunday 3 AM: Proposing Weekly Mac Optimization Sweep...");
+      proposalRegistry.propose({
+        type: "maintenance",
+        category: "system",
+        description: "Execute Sunday Full Mac Optimization Sweep.",
+        impact: "Deep cleanup of system junk, memory purge, and photo/screenshot offloading.",
+        action: {
+          type: "callback",
+          target: "runFullOptimization"
+        }
+      });
+    } catch (err: any) {
+      console.error("  ❌ Weekly Optimization proposal failed:", err.message);
+    }
+  });
+
   // Start the Core Scheduler Proactive Daemon (every hour)
   cron.schedule("0 * * * *", async () => {
     if (!runtimeConfig.schedulerEnabled) return;
+    if (shouldPauseLlmAutonomy("proactive-daemon")) return;
     try {
       await proactiveDaemonTick(botInstance!, ownerId!);
     } catch (err: any) {
@@ -130,10 +198,22 @@ export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManage
   // Start the User Intelligence Learning Scan (every day at 3 AM)
   cron.schedule("0 3 * * *", async () => {
     if (!runtimeConfig.schedulerEnabled) return;
+    if (shouldPauseLlmAutonomy("user-intelligence-scan")) return;
     try {
       await runUserIntelligenceUpdate();
     } catch (err: any) {
       console.error("  ❌ User Intelligence scan failed:", err.message);
+    }
+  });
+
+  // Start the Elite Guard Daily Audit (4 AM, 12 PM, 8 PM)
+  cron.schedule("0 4,12,20 * * *", async () => {
+    if (!runtimeConfig.schedulerEnabled) return;
+    if (shouldPauseLlmAutonomy("elite-guard-audit")) return;
+    try {
+      await runEliteGuardAudit();
+    } catch (err: any) {
+      console.error("  ❌ Elite Guard Audit failed:", err.message);
     }
   });
 
@@ -148,9 +228,13 @@ export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManage
 
     const pending = taskManagerInstance?.getPendingTasks().length || 0;
     const running = taskManagerInstance?.getRunningTasks().length || 0;
+    const pendingProposals = proposalRegistry.getPending().length;
 
     if (pending === 0 && running === 0) {
-      console.log("  🪐 System Idle: Triggering autonomous proactive action...");
+      if (pendingProposals >= 5) {
+        return;
+      }
+      console.log("  🪐 System Idle: Generating proactive proposal...");
       try {
         const proactivePrompts = [
           "Perform a quick system health check and optimize memory if needed.",
@@ -159,22 +243,44 @@ export function initScheduler(bot: Bot, userId: number, taskManager?: TaskManage
           "Brainstorm a new skill or tool that would improve our current workflow.",
           "Scan local files for any redundant data and propose a cleanup plan."
         ];
-        const randomPrompt = proactivePrompts[Math.floor(Math.random() * proactivePrompts.length)];
+        const randomPrompt = proactivePrompts[Math.floor(Math.random() * proactivePrompts.length)]!;
         
-        await logActivity("system", "internal", "Autonomous Idle Loop triggered proactive action.", { prompt: randomPrompt });
-        const response = await runSoloAgent(randomPrompt, "You are acting autonomously because the system is idle. Focus on being proactive and helpful.");
+        const proposal = proposalRegistry.propose({
+          type: "proactive_action",
+          category: "content",
+          description: `Proactive Exploration: ${randomPrompt}`,
+          impact: "Enhances system intelligence and optimizes local environment.",
+          action: {
+            type: "callback",
+            target: "runSoloAgent",
+            params: { 
+              prompt: randomPrompt,
+              systemPrompt: IDLE_AUTONOMY_SYSTEM_PROMPT
+            }
+          }
+        });
         
-        // Notify the user of the autonomous action
-        const msg = `🌙 **Autonomous Proactive Action**\n\nI noticed things were quiet, so I decided to:\n_${randomPrompt}_\n\n**Result:**\n${response}`;
-        
-        if (msg.length <= 4096) {
-          await botInstance.api.sendMessage(ownerId, msg, { parse_mode: "Markdown" }).catch(() => botInstance!.api.sendMessage(ownerId!, msg));
-        } else {
-          await botInstance.api.sendMessage(ownerId, msg.slice(0, 4096), { parse_mode: "Markdown" }).catch(() => botInstance!.api.sendMessage(ownerId!, msg.slice(0, 4096)));
-        }
+        await sendProposalNotification(proposal.id, `🌙 **Autonomous Idle Proposal**\nI've generated a proactive task:\n_${randomPrompt}_\n\nAuthorize?`);
+        logActivity("system", "internal", "Autonomous Idle Loop created proactive proposal.", { prompt: randomPrompt });
       } catch (err: any) {
-        console.error("  ❌ Autonomous Idle Loop failed:", err.message);
+        console.error("  ❌ Autonomous Idle Loop failed to propose:", err.message);
       }
+    }
+  });
+
+  // ── System Progress Pulse (HITL Stabilization) ──────────────────
+  // Runs every 12 hours. Summarizes health and pending actions.
+  cron.schedule("0 */12 * * *", async () => {
+    if (!botInstance || !ownerId) return;
+    try {
+      const pending = proposalRegistry.getPending().length;
+      const report = generateHealthReport();
+      const pulseMsg = `📊 **ZGC Progress Pulse**\n\n**System Health:**\n${report}\n\n**Human-in-the-Loop:**\nThere are ${pending} pending proposals awaiting your review. Use the dashboard or reply to notifications to authorize.`;
+      
+      await sendAdminNotification(pulseMsg);
+      logActivity("system", "internal", "System Progress Pulse sent to admin.");
+    } catch (err: any) {
+      console.error("  ❌ Progress Pulse failed:", err.message);
     }
   });
 
@@ -223,6 +329,7 @@ function stopJob(id: string): void {
 async function executeAutomation(rule: AutomationRule): Promise<void> {
   if (!runtimeConfig.schedulerEnabled || !runtimeConfig.automationsEnabled) return;
   if (!botInstance || !ownerId) return;
+  if (shouldPauseLlmAutonomy(`automation:${rule.name}`)) return;
 
   console.log(`\n  ⏰ Running automation: "${rule.name}"`);
   logActivity("system", "internal", `Scheduler running: ${rule.name}`, { automation: rule.name });
