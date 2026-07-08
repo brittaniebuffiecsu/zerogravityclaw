@@ -1,60 +1,38 @@
 # Code Health, Linting & Formatting Setup
 
-Configure Prettier for formatting, TypeScript for typechecking, and Fallow for code health (dead code, duplication, complexity, architecture drift) in both the `doish` and `zerogravityclaw` codebases.
+Configure Prettier for formatting, TypeScript for typechecking, and Fallow for code health (dead code, duplication, complexity, architecture drift) in both the local and Dropbox-synced codebases.
 
 ## Goal
 
-Provide a consistent, automated code health and quality check setup across all active projects in the scratch workspace.
+Provide a consistent, automated code health and quality check setup across all active projects.
 
 ## Proposed Changes
 
-We will apply the setup to two repositories:
+We will apply the setup to three repositories:
 1. `doish` (`/Users/brittaniebuffie/.gemini/antigravity/scratch/doish`)
 2. `zerogravityclaw` (`/Users/brittaniebuffie/.gemini/antigravity/scratch/zerogravityclaw`)
+3. `launchpad-intelligence` (`/Users/brittaniebuffie/Brittanie Buffie IUL Dropbox/Brittanie McClain/gitrepolaunchintell/launchpad-intelligence`)
 
 ---
 
 ### Component 1: `doish`
 
 #### [MODIFY] [package.json](file:///Users/brittaniebuffie/.gemini/antigravity/scratch/doish/package.json)
-- Install devDependencies: `prettier`, `fallow`. (TypeScript is already installed).
+- Install devDependencies: `prettier`, `fallow`.
 - Add scripts:
   ```json
   "fmt": "prettier --write .",
   "fallow": "fallow"
   ```
-  *(Note: `typecheck` with `tsc --noEmit` is already set up or will be added if missing).*
 
 #### [NEW] [.vscode/extensions.json](file:///Users/brittaniebuffie/.gemini/antigravity/scratch/doish/.vscode/extensions.json)
-Recommend Prettier VSCode extension:
-```json
-{
-  "recommendations": ["esbenp.prettier-vscode"]
-}
-```
+Recommend Prettier VSCode extension.
 
 #### [NEW] [.vscode/settings.json](file:///Users/brittaniebuffie/.gemini/antigravity/scratch/doish/.vscode/settings.json)
-Configure default formatter and format-on-save:
-```json
-{
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "esbenp.prettier-vscode"
-}
-```
+Configure default formatter and format-on-save.
 
 #### [NEW] [.editorconfig](file:///Users/brittaniebuffie/.gemini/antigravity/scratch/doish/.editorconfig)
-Define baseline editor spacing settings:
-```editorconfig
-root = true
-
-[*]
-charset = utf-8
-insert_final_newline = true
-end_of_line = lf
-indent_style = space
-indent_size = 2
-max_line_length = 80
-```
+Define baseline editor spacing settings.
 
 ---
 
@@ -79,7 +57,28 @@ Define baseline editor spacing settings.
 
 ---
 
-### Component 3: Agent Global Skill Setup
+### Component 3: `launchpad-intelligence`
+
+#### [MODIFY] [package.json](file:///Users/brittaniebuffie/Brittanie%20Buffie%20IUL%20Dropbox/Brittanie%20McClain/gitrepolaunchintell/launchpad-intelligence/package.json)
+- Install devDependencies: `prettier`, `fallow`.
+- Add scripts:
+  ```json
+  "fmt": "prettier --write .",
+  "fallow": "fallow"
+  ```
+
+#### [NEW] [.vscode/extensions.json](file:///Users/brittaniebuffie/Brittanie%20Buffie%20IUL%20Dropbox/Brittanie%20McClain/gitrepolaunchintell/launchpad-intelligence/.vscode/extensions.json)
+Recommend Prettier VSCode extension.
+
+#### [NEW] [.vscode/settings.json](file:///Users/brittaniebuffie/Brittanie%20Buffie%20IUL%20Dropbox/Brittanie%20McClain/gitrepolaunchintell/launchpad-intelligence/.vscode/settings.json)
+Configure default formatter and format-on-save.
+
+#### [NEW] [.editorconfig](file:///Users/brittaniebuffie/Brittanie%20Buffie%20IUL%20Dropbox/Brittanie%20McClain/gitrepolaunchintell/launchpad-intelligence/.editorconfig)
+Define baseline editor spacing settings.
+
+---
+
+### Component 4: Agent Global Skill Setup
 
 Register the Fallow skill globally using the agent CLI:
 ```bash
@@ -89,6 +88,6 @@ npx skills add fallow-rs/fallow-skills -s fallow -a cursor -a codex -y
 ## Verification Plan
 
 ### Automated Tests
-- Run `npm run fmt` in both projects to ensure files format successfully.
-- Run `npm run typecheck` in both projects to verify typing correctness.
-- Run `npm run fallow` in both projects to perform codebase intelligence analysis.
+- Run `npm run fmt` in all projects to ensure files format successfully.
+- Run `npm run typecheck` in all projects to verify typing correctness.
+- Run `npm run fallow` in all projects to perform codebase intelligence analysis.
