@@ -112,6 +112,32 @@ export const useWebSocket = (): UseWebSocketReturn => {
             }
           ]);
           break;
+        case 'hermes_notification':
+        case 'hermes_chat_result':
+          if (data.data?.role && data.data?.content) {
+            setMessages(prev => [
+              ...prev,
+              {
+                id: Date.now().toString() + Math.random(),
+                role: data.data.role === 'assistant' ? 'agent' : 'user',
+                content: typeof data.data.content === 'string' ? data.data.content : JSON.stringify(data.data.content),
+                timestamp: new Date(),
+                agentName: 'Hermes'
+              }
+            ]);
+          } else if (data.type === 'hermes_notification' && data.data?.message) {
+            setMessages(prev => [
+              ...prev,
+              {
+                id: Date.now().toString() + Math.random(),
+                role: 'agent',
+                content: data.data.message,
+                timestamp: new Date(),
+                agentName: 'Hermes'
+              }
+            ]);
+          }
+          break;
         case 'error': {
           const errorText =
             typeof data.data === 'string'

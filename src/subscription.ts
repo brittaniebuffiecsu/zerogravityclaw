@@ -202,6 +202,7 @@ const TOOL_FEATURE_MAP: Record<string, FeatureKey | null> = {
   adjust_behavior: "custom_tools",
   knowledge_tool: "knowledge_tools",
   call_subordinate: "multi_agent",
+  subordinate_swarm: "multi_agent",
   create_custom_tool: "custom_tools",
   sequential_thinking: "multi_agent",
   career_engine: "core_dashboard",

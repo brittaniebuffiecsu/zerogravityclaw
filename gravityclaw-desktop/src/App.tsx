@@ -68,34 +68,36 @@ const App: React.FC = () => {
 
   return (
     <div className="zgc-app mesh-bg">
-      <div className="zgc-shell">
-        <aside className="zgc-sidebar">
-          <section className="zgc-brand-panel">
-            <p className="kicker-text">AI Agent Studio</p>
-            <h1 className="gradient-text">ZeroGravityClaw</h1>
-            <p className="zgc-brand-copy">Adaptive command stack for planning, execution, and autonomous operations.</p>
-            <div className="zgc-mini-metrics">
-              <div className="zgc-mini-metric">
-                <span>Agents</span>
-                <strong className="kpi-mono">{activeAgents.toString().padStart(2, '0')}</strong>
+      <div className="zgc-shell flex h-full">
+        <aside className="zgc-sidebar w-72 glass-panel m-4 flex flex-col border border-[rgba(6,182,212,0.15)] shadow-[0_0_20px_rgba(6,182,212,0.05)]">
+          <section className="p-6 border-b border-[rgba(255,255,255,0.05)]">
+            <p className="text-xs font-semibold text-[#06b6d4] tracking-widest uppercase mb-1">AI Agent Studio</p>
+            <h1 className="text-2xl font-bold text-gradient mb-2">ZeroGravityClaw</h1>
+            <p className="text-sm text-[#94a3b8] leading-relaxed mb-6">Adaptive command stack for planning, execution, and autonomous operations.</p>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-[#0f172a]/60 rounded-xl p-3 flex flex-col items-center justify-center border border-[rgba(255,255,255,0.05)]">
+                <span className="text-[10px] uppercase text-[#64748b] font-semibold mb-1">Agents</span>
+                <strong className="text-lg font-mono text-[#f8fafc]">{activeAgents.toString().padStart(2, '0')}</strong>
               </div>
-              <div className="zgc-mini-metric">
-                <span>Queue</span>
-                <strong className="kpi-mono">{pendingTasks.toString().padStart(2, '0')}</strong>
+              <div className="bg-[#0f172a]/60 rounded-xl p-3 flex flex-col items-center justify-center border border-[rgba(255,255,255,0.05)]">
+                <span className="text-[10px] uppercase text-[#64748b] font-semibold mb-1">Queue</span>
+                <strong className="text-lg font-mono text-[#f8fafc]">{pendingTasks.toString().padStart(2, '0')}</strong>
               </div>
-              <div className="zgc-mini-metric">
-                <span>Flows</span>
-                <strong className="kpi-mono">{runningAutomations.toString().padStart(2, '0')}</strong>
+              <div className="bg-[#0f172a]/60 rounded-xl p-3 flex flex-col items-center justify-center border border-[rgba(255,255,255,0.05)]">
+                <span className="text-[10px] uppercase text-[#64748b] font-semibold mb-1">Flows</span>
+                <strong className="text-lg font-mono text-[#f8fafc]">{runningAutomations.toString().padStart(2, '0')}</strong>
               </div>
             </div>
           </section>
-          <GlassNav activeTab={activeTab} onTabChange={setActiveTab} tabLocks={tabLocks} />
+          <div className="flex-1 overflow-y-auto p-4">
+            <GlassNav activeTab={activeTab} onTabChange={setActiveTab} tabLocks={tabLocks} />
+          </div>
         </aside>
 
-        <section className="zgc-workspace">
+        <section className="flex-1 flex flex-col m-4 ml-0 glass-panel border border-[rgba(255,255,255,0.05)]">
           <GlassHeader connected={ws.connected} activeTab={activeTab} activeAgents={activeAgents} pendingTasks={pendingTasks} />
-          <main className="zgc-main">
-            <div className="zgc-main-scroll">{renderTab()}</div>
+          <main className="flex-1 overflow-y-auto">
+            <div className="h-full">{renderTab()}</div>
           </main>
         </section>
       </div>

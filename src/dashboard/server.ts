@@ -1701,6 +1701,32 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   });
 
   // ── Emergency Controls ──────────────────────────────────────────
+  app.post("/api/system/kill", (req, res) => {
+    logActivity("system", "internal", "🛑 Stopping server and disabling auto-restart.");
+    try {
+      const script = join(PROJECT_ROOT, "scripts/kill-all-zgc.sh");
+      execFile(script, [], { detached: true, stdio: "ignore" });
+      res.json({ message: "Stopping server..." });
+      setTimeout(() => process.exit(0), 1000);
+    } catch (err: any) {
+      console.error("❌ Kill failed:", err.message);
+      res.status(500).json({ error: "Failed to stop server." });
+    }
+  });
+
+  app.post("/api/system/reboot", (req, res) => {
+    logActivity("system", "internal", "♻️ Rebooting server with auto-restart enabled.");
+    try {
+      const script = join(PROJECT_ROOT, "scripts/start-zgc-auto.sh");
+      execFile(script, [], { detached: true, stdio: "ignore" });
+      res.json({ message: "Rebooting server..." });
+      setTimeout(() => process.exit(0), 1000);
+    } catch (err: any) {
+      console.error("❌ Reboot failed:", err.message);
+      res.status(500).json({ error: "Failed to reboot server." });
+    }
+  });
+
   app.post("/api/control/killswitch", (req, res) => {
     console.warn("🚨 KILLSWITCH ACTIVATED!");
     logActivity("system", "internal", "🚨 Emergency Killswitch activated.");

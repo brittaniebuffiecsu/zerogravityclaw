@@ -1,22 +1,22 @@
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
 
 :root {
-  --zgc-bg-0: #050a16;
-  --zgc-bg-1: #0b1328;
-  --zgc-bg-2: #121f3f;
-  --zgc-panel: rgba(10, 18, 38, 0.86);
-  --zgc-panel-soft: rgba(14, 24, 52, 0.68);
-  --zgc-panel-bright: rgba(17, 34, 72, 0.86);
-  --zgc-stroke: rgba(118, 169, 255, 0.24);
-  --zgc-stroke-hot: rgba(118, 210, 246, 0.52);
-  --zgc-text: #edf3ff;
-  --zgc-text-soft: rgba(221, 232, 255, 0.66);
-  --zgc-primary: #4f86ff;
-  --zgc-primary-soft: #8ab5ff;
-  --zgc-accent: #1ddacb;
-  --zgc-alert: #ffaf65;
-  --zgc-shadow: 0 28px 56px rgba(3, 9, 24, 0.45);
-  --zgc-radius: 24px;
+  --zgc-bg-0: #020203; /* Deep Obsidian */
+  --zgc-bg-1: #0a0a0f; /* Slate 950 */
+  --zgc-bg-2: #101014; /* Slate 900 */
+  --zgc-panel: rgba(10, 10, 14, 0.6);
+  --zgc-panel-soft: rgba(20, 20, 26, 0.6);
+  --zgc-panel-bright: rgba(40, 40, 50, 0.4);
+  --zgc-stroke: rgba(255, 255, 255, 0.08);
+  --zgc-stroke-hot: rgba(94, 106, 210, 0.3);
+  --zgc-text: #EDEDEF;
+  --zgc-text-soft: #8A8F98;
+  --zgc-primary: #5E6AD2; /* Electric Indigo */
+  --zgc-primary-soft: rgba(94, 106, 210, 0.4);
+  --zgc-accent: #717de4;
+  --zgc-alert: #D4AF37; /* Champagne Gold */
+  --zgc-shadow: 0 12px 42px 0 rgba(0, 0, 0, 0.6);
+  --zgc-radius: 16px;
 }
 
 * {
@@ -38,9 +38,9 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background:
-    radial-gradient(circle at 10% 12%, rgba(97, 144, 255, 0.24), transparent 42%),
-    radial-gradient(circle at 90% 10%, rgba(40, 220, 197, 0.16), transparent 36%),
-    radial-gradient(circle at 80% 84%, rgba(255, 166, 90, 0.12), transparent 36%),
+    radial-gradient(circle at 10% 12%, rgba(94, 106, 210, 0.12), transparent 42%),
+    radial-gradient(circle at 90% 10%, rgba(212, 175, 55, 0.08), transparent 36%),
+    radial-gradient(circle at 80% 84%, rgba(94, 106, 210, 0.12), transparent 36%),
     linear-gradient(154deg, var(--zgc-bg-0), var(--zgc-bg-1) 44%, var(--zgc-bg-2));
 }
 
@@ -79,9 +79,9 @@ pre,
 
 .mesh-bg::before {
   background:
-    radial-gradient(540px circle at 12% 16%, rgba(87, 139, 255, 0.22), transparent 72%),
-    radial-gradient(480px circle at 88% 24%, rgba(27, 205, 226, 0.17), transparent 72%),
-    radial-gradient(420px circle at 72% 85%, rgba(255, 171, 94, 0.12), transparent 72%);
+    radial-gradient(540px circle at 12% 16%, rgba(94, 106, 210, 0.15), transparent 72%),
+    radial-gradient(480px circle at 88% 24%, rgba(212, 175, 55, 0.1), transparent 72%),
+    radial-gradient(420px circle at 72% 85%, rgba(94, 106, 210, 0.08), transparent 72%);
   filter: blur(1px);
   animation: auroraDrift 20s ease-in-out infinite alternate;
 }
@@ -103,6 +103,7 @@ pre,
   grid-template-columns: minmax(270px, 318px) minmax(0, 1fr);
   gap: 14px;
   padding: 14px;
+  padding-top: max(14px, env(safe-area-inset-top, 24px)); /* Push down for macOS traffic lights */
 }
 
 .zgc-sidebar {
@@ -110,12 +111,13 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 12px;
+  -webkit-app-region: drag; /* Allow dragging from top of sidebar */
 }
 
 .zgc-brand-panel {
   border-radius: 22px;
   border: 1px solid var(--zgc-stroke);
-  background: linear-gradient(160deg, rgba(16, 30, 62, 0.94), rgba(10, 17, 38, 0.92));
+  background: linear-gradient(160deg, rgba(14, 14, 20, 0.94), rgba(5, 5, 8, 0.92));
   box-shadow: var(--zgc-shadow);
   padding: 18px 18px 16px;
   position: relative;
@@ -153,8 +155,8 @@ pre,
 
 .zgc-mini-metric {
   border-radius: 14px;
-  border: 1px solid rgba(130, 174, 255, 0.28);
-  background: rgba(27, 44, 84, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 14, 20, 0.56);
   padding: 9px 8px;
   display: flex;
   flex-direction: column;
@@ -184,11 +186,12 @@ pre,
   min-height: 0;
   flex: 1;
   border-radius: 28px;
-  border: 1px solid rgba(132, 178, 255, 0.24);
-  background: linear-gradient(165deg, rgba(8, 14, 31, 0.84), rgba(9, 17, 37, 0.68));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(165deg, rgba(5, 5, 8, 0.84), rgba(2, 2, 4, 0.68));
   backdrop-filter: blur(20px);
-  box-shadow: inset 0 0 120px rgba(7, 13, 33, 0.6), var(--zgc-shadow);
+  box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.6), var(--zgc-shadow);
   overflow: hidden;
+  -webkit-app-region: no-drag; /* Ensure main content area is not draggable */
 }
 
 .zgc-main-scroll {
@@ -199,12 +202,13 @@ pre,
 .glass-header {
   border-radius: 24px;
   border: 1px solid var(--zgc-stroke);
-  background: linear-gradient(160deg, rgba(12, 21, 46, 0.92), rgba(9, 16, 33, 0.84));
+  background: linear-gradient(160deg, rgba(14, 14, 20, 0.92), rgba(5, 5, 8, 0.84));
   backdrop-filter: blur(20px);
   box-shadow: var(--zgc-shadow);
   padding: 16px 18px;
   display: grid;
   gap: 12px;
+  -webkit-app-region: drag; /* Draggable area */
 }
 
 .zgc-header-main {
@@ -242,8 +246,8 @@ pre,
 .zgc-header-stat {
   min-width: 114px;
   border-radius: 14px;
-  border: 1px solid rgba(136, 183, 255, 0.28);
-  background: linear-gradient(160deg, rgba(30, 49, 94, 0.54), rgba(16, 27, 55, 0.54));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(160deg, rgba(20, 20, 30, 0.54), rgba(10, 10, 16, 0.54));
   padding: 9px 11px;
   display: flex;
   flex-direction: column;
@@ -269,8 +273,8 @@ pre,
 
 .zgc-header-action {
   border-radius: 14px;
-  border: 1px solid rgba(152, 218, 255, 0.45);
-  background: linear-gradient(94deg, #4f86ff, #23c9da);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: linear-gradient(94deg, #5E6AD2, #3b4285);
   color: #f8fbff;
   font-size: 0.78rem;
   font-weight: 700;
@@ -293,8 +297,8 @@ pre,
 .zgc-connection-pill {
   width: fit-content;
   border-radius: 999px;
-  border: 1px solid rgba(137, 177, 255, 0.3);
-  background: rgba(27, 44, 84, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(14, 14, 20, 0.56);
   padding: 7px 12px;
   display: inline-flex;
   align-items: center;
@@ -319,14 +323,15 @@ pre,
   min-height: 0;
   flex: 1;
   border-radius: 22px;
-  border: 1px solid rgba(129, 177, 255, 0.24);
-  background: linear-gradient(170deg, rgba(9, 15, 32, 0.86), rgba(10, 18, 36, 0.76));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(170deg, rgba(8, 8, 12, 0.86), rgba(4, 4, 6, 0.76));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--zgc-shadow);
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow: hidden;
+  -webkit-app-region: no-drag; /* Sub-elements must not drag */
 }
 
 .zgc-nav-head {
@@ -338,9 +343,9 @@ pre,
 
 .zgc-nav-chip {
   border-radius: 999px;
-  border: 1px solid rgba(122, 201, 255, 0.34);
-  background: rgba(28, 49, 96, 0.52);
-  color: #b9ddff;
+  border: 1px solid rgba(94, 106, 210, 0.34);
+  background: rgba(14, 14, 20, 0.52);
+  color: #c4caeb;
   font-size: 0.64rem;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -361,8 +366,8 @@ pre,
 
 .zgc-nav-group {
   border-radius: 14px;
-  border: 1px solid rgba(122, 169, 255, 0.2);
-  background: rgba(14, 24, 51, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(10, 10, 14, 0.52);
   padding: 9px;
   display: flex;
   flex-direction: column;
@@ -390,9 +395,9 @@ pre,
 .zgc-nav-item {
   width: 100%;
   border-radius: 12px;
-  border: 1px solid rgba(129, 177, 255, 0.22);
-  background: rgba(24, 39, 78, 0.44);
-  color: rgba(226, 237, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(20, 20, 26, 0.44);
+  color: rgba(255, 255, 255, 0.82);
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -404,14 +409,14 @@ pre,
 }
 
 .zgc-nav-item:hover {
-  border-color: rgba(133, 206, 255, 0.46);
+  border-color: rgba(94, 106, 210, 0.46);
   transform: translateY(-1px);
 }
 
 .zgc-nav-item.is-active {
-  border-color: rgba(156, 223, 255, 0.48);
-  background: linear-gradient(95deg, rgba(75, 129, 255, 0.56), rgba(33, 188, 215, 0.4));
-  box-shadow: 0 14px 28px rgba(14, 53, 130, 0.34);
+  border-color: rgba(94, 106, 210, 0.48);
+  background: linear-gradient(95deg, rgba(94, 106, 210, 0.56), rgba(59, 66, 133, 0.4));
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.34);
   color: #f6faff;
 }
 
@@ -428,8 +433,8 @@ pre,
   width: 24px;
   height: 24px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 192, 255, 0.34);
-  background: rgba(15, 28, 60, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(20, 20, 30, 0.68);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -453,7 +458,7 @@ pre,
   overflow: hidden;
   border-radius: var(--zgc-radius);
   border: 1px solid var(--zgc-stroke);
-  background: linear-gradient(160deg, rgba(19, 31, 64, 0.74), rgba(11, 20, 42, 0.58));
+  background: linear-gradient(160deg, rgba(14, 14, 20, 0.74), rgba(5, 5, 8, 0.58));
   backdrop-filter: blur(18px);
   box-shadow: var(--zgc-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
@@ -474,14 +479,14 @@ pre,
 
 .glass-badge {
   border-radius: 14px;
-  border: 1px solid rgba(129, 177, 255, 0.3);
-  background: linear-gradient(164deg, rgba(33, 50, 98, 0.42), rgba(16, 26, 52, 0.48));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(164deg, rgba(20, 20, 30, 0.42), rgba(10, 10, 14, 0.48));
   backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .gradient-text {
-  background: linear-gradient(95deg, #d0e0ff 2%, #88b6ff 38%, #4be8d0 78%, #f5fcff 100%);
+  background: linear-gradient(95deg, #f0f0f0 2%, #D4AF37 38%, #5E6AD2 78%, #ffffff 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -525,14 +530,14 @@ pre,
 }
 
 .primary-button {
-  background: linear-gradient(95deg, #4c84ff, #21cecf);
-  border: 1px solid rgba(167, 226, 255, 0.45);
+  background: linear-gradient(95deg, #5E6AD2, #717de4);
+  border: 1px solid rgba(212, 175, 55, 0.3);
   color: #f4f9ff;
-  box-shadow: 0 12px 24px rgba(42, 115, 255, 0.25);
+  box-shadow: 0 12px 24px rgba(94, 106, 210, 0.25);
 }
 
 .primary-button:hover {
-  box-shadow: 0 18px 30px rgba(42, 115, 255, 0.34);
+  box-shadow: 0 18px 30px rgba(94, 106, 210, 0.34);
 }
 
 .glow-input {

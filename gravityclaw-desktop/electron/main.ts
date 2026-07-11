@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, Tray, Menu, nativeImage } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { existsSync } from "fs";
 import path from "path";
@@ -11,6 +11,37 @@ const BACKEND_URL = process.env.GRAVITYCLAW_BACKEND_URL || "http://127.0.0.1:333
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 let backendProcess: ChildProcessWithoutNullStreams | null = null;
+let tray: Tray | null = null;
+let mainWindow: BrowserWindow | null = null;
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: backendProcess ? "Stop Backend" : "Start Backend",
+      click: async () => {
+        if (backendProcess) {
+          backendProcess.kill("SIGTERM");
+          backendProcess = null;
+          updateTrayMenu();
+        } else {
+          await startNativeBackend();
+        }
+      }
+    },
+    { type: "separator" },
+    { label: "Show Dashboard", click: () => createWindow() },
+    { type: "separator" },
+    { 
+      label: "Quit", 
+      click: () => {
+        if (backendProcess) backendProcess.kill("SIGTERM");
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(contextMenu);
+}
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -21,7 +52,7 @@ function resolveProjectRoot(): string {
   if (isDev) {
     return path.resolve(__dirname, "../..");
   }
-  return path.resolve(process.resourcesPath, "app");
+  return path.resolve(process.resourcesPath, "backend-app");
 }
 
 async function isBackendAlive(): Promise<boolean> {
@@ -45,13 +76,23 @@ async function waitForBackend(maxAttempts = 40, intervalMs = 500): Promise<boole
 
 function findNodeBinary(): string {
   if (process.env.GRAVITYCLAW_NODE_BIN) return process.env.GRAVITYCLAW_NODE_BIN;
+  if (!isDev) return path.join(process.resourcesPath, "bin", "node");
   return "node";
 }
 
 function createWindow() {
-  const mainWindow = new BrowserWindow({
-    width: 450,
-    height: 800,
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
+
+  mainWindow = new BrowserWindow({
+    width: 1024,
+    height: 768,
+    minWidth: 360,
+    minHeight: 600,
     titleBarStyle: "hiddenInset",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -59,6 +100,10 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
     },
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
   });
 
   if (isDev) {
@@ -82,12 +127,25 @@ async function startNativeBackend() {
       return;
     }
 
+    const appName = app.getName();
+    let buildType = appName.includes("Personal") ? "personal" : "public";
+    try {
+      const configPath = path.join(projectRoot, "build-config.json");
+      if (existsSync(configPath)) {
+        const config = require(configPath);
+        buildType = config.buildType || buildType;
+      }
+    } catch (e) {
+      // Ignored
+    }
+
     const nodeBinary = findNodeBinary();
-    console.log(`Booting backend via ${nodeBinary} at ${projectRoot}`);
+    console.log(`Booting backend via ${nodeBinary} at ${projectRoot} [Mode: ${buildType}]`);
     backendProcess = spawn(nodeBinary, ["--import", "tsx", "src/index.ts"], {
       cwd: projectRoot,
       env: {
         ...process.env,
+        BUILD_TYPE: buildType,
         GRAVITYCLAW_DISABLE_TELEGRAM: process.env.GRAVITYCLAW_DISABLE_TELEGRAM || "1",
       },
       stdio: "ignore",
@@ -97,18 +155,30 @@ async function startNativeBackend() {
     backendProcess.on("exit", (code, signal) => {
       console.warn(`Backend process exited (code=${code ?? "null"}, signal=${signal ?? "null"}).`);
       backendProcess = null;
+      updateTrayMenu();
+    });
+
+    backendProcess.on("error", (err) => {
+      console.warn("Failed to spawn backend process:", err);
+      backendProcess = null;
     });
 
     const started = await waitForBackend();
     if (!started) {
       console.warn("Backend did not pass health check within timeout.");
     }
+    updateTrayMenu();
   } catch (err) {
     console.error("Failed to start native backend from Electron:", err);
   }
 }
 
 app.whenReady().then(async () => {
+  tray = new Tray(nativeImage.createEmpty());
+  tray.setTitle("ZGC");
+  tray.setToolTip("ZeroGravityClaw");
+  updateTrayMenu();
+
   await startNativeBackend();
   createWindow();
 
@@ -120,11 +190,5 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (backendProcess && !backendProcess.killed) {
-    backendProcess.kill("SIGTERM");
-    backendProcess = null;
-  }
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  // Do nothing. The app should stay running in the Menu Bar.
 });

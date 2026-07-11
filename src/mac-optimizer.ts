@@ -169,13 +169,12 @@ export async function purgeMemory(): Promise<void> {
 
   try {
     console.log("[Memory Optimizer] Purging disk cache from RAM...");
-    await execAsync("purge");
+    await execAsync("sudo -n purge");
     console.log("[Memory Optimizer] Purge complete.");
   } catch (err: any) {
     const message = String(err?.stderr || err?.message || err || "");
-    if (/operation not permitted|permission denied/i.test(message)) {
-      purgeCapability = "unsupported";
-      console.warn("[Memory Optimizer] purge is not permitted in this environment. Disabling future purge attempts.");
+    if (/password is required|operation not permitted|permission denied/i.test(message)) {
+      console.warn("[Memory Optimizer] purge requires permissions. Run scripts/grant-purge-permissions.sh to enable background purging.");
       return;
     }
     console.error("[Memory Optimizer] Failed to purge memory:", err);

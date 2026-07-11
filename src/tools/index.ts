@@ -19,6 +19,7 @@ import { macGuiControlDefinition, macGuiControl } from "./computer.js";
 import { adjustBehaviorDefinition, adjustBehavior } from "./behavior.js";
 import { knowledgeToolDefinition, knowledgeTool } from "./knowledge.js";
 import { callSubordinateDefinition, callSubordinate } from "./subordinate.js";
+import { subordinateSwarmDefinition, executeSubordinateSwarm } from "./subordinate-swarm.js";
 import { createToolDefinition, createCustomTool } from "./create-tool.js";
 import { sequentialThinkingDefinition, sequentialThinking } from "./sequential-thinking.js";
 import { careerEngineDefinition, careerEngine } from "./career-engine.js";
@@ -42,6 +43,9 @@ import {
   terminalListDefinition, terminalList,
 } from "./terminal.js";
 import { optimizeMacDefinition, executeOptimizeMac } from "./optimize-mac.js";
+import { pythonSandboxDefinition, pythonSandbox } from "./python-sandbox.js";
+import { replaceFileContentDefinition, replaceFileContent } from "./advanced-file-edit.js";
+import { reflectAndLearnDefinition, reflectAndLearn } from "./reflection.js";
 import { canUseTool, getAllowedToolNames } from "../subscription.js";
 
 // ── Tool Definitions (sent to LLM) ──────────────────────────────
@@ -60,6 +64,7 @@ export const toolDefinitions: ChatCompletionTool[] = [
   adjustBehaviorDefinition,
   knowledgeToolDefinition,
   callSubordinateDefinition,
+  subordinateSwarmDefinition,
   createToolDefinition,
   sequentialThinkingDefinition,
   careerEngineDefinition,
@@ -77,6 +82,9 @@ export const toolDefinitions: ChatCompletionTool[] = [
   terminalReadDefinition,
   terminalListDefinition,
   optimizeMacDefinition,
+  pythonSandboxDefinition,
+  replaceFileContentDefinition,
+  reflectAndLearnDefinition,
   {
     type: "function",
     function: {
@@ -168,6 +176,7 @@ const toolHandlers: Record<string, ToolHandler> = {
   adjust_behavior: adjustBehavior,
   knowledge_tool: knowledgeTool,
   call_subordinate: callSubordinate,
+  subordinate_swarm: (args) => executeSubordinateSwarm(args as any),
   create_custom_tool: (args) => createCustomTool(args as any).then(() => "✅ Custom tool created successfully."),
   sequential_thinking: (args) => sequentialThinking(args as any),
   career_engine: (args) => careerEngine(args as any),
@@ -189,6 +198,8 @@ const toolHandlers: Record<string, ToolHandler> = {
   terminal_read: (args) => terminalRead(args as any),
   terminal_list: () => terminalList(),
   optimize_mac: executeOptimizeMac,
+  python_sandbox: (args) => pythonSandbox(args as any),
+  replace_file_content: (args) => replaceFileContent(args as any),
 };
 
 /**

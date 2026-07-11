@@ -39,6 +39,7 @@
           <button class="nav-btn active" data-target="panel-personal">Personal Ops</button>
           <button class="nav-btn" data-target="panel-life">Life OS</button>
           <button class="nav-btn" data-target="panel-monitor">Monitor</button>
+          <button class="nav-btn" data-target="panel-godmode">God Mode</button>
         </nav>
 
         <article class="sidebar-widget">
@@ -68,6 +69,8 @@
             <button class="btn btn-ghost" id="showcaseModeBtn" type="button">Showcase Mode</button>
             <button class="btn btn-ghost" id="ambientFxBtn" type="button">FX On</button>
             <button class="btn btn-ghost" id="refreshAllBtn">Refresh</button>
+            <button class="btn btn-ghost" id="killSystemBtn" type="button" title="Kill System (No Auto-Restart)">🛑 Stop Server</button>
+            <button class="btn btn-ghost" id="rebootSystemBtn" type="button" title="Reboot (With Auto-Restart)">♻️ Reboot Server</button>
             <button class="btn btn-accent" id="killswitchBtn" type="button" title="EMERGENCY HARD STOP">🚨 KILLSWITCH</button>
             <a class="btn btn-ghost" href="/landing.html" target="_blank" rel="noreferrer">Website</a>
             <a class="btn btn-accent" href="/call.html">Voice Call</a>
@@ -1435,6 +1438,40 @@
             </div>
             <div class="list" id="activityList"></div>
           </article>
+        </section>
+
+        <section class="panel panel-godmode" id="panel-godmode" style="display:none;">
+          <header class="card-head">
+            <h2>God Mode - Master Controller</h2>
+          </header>
+          <div class="god-mode-grid">
+            <article class="god-mode-widget term-sandbox">
+              <h3>Python Sandbox</h3>
+              <textarea placeholder="Write python code here... (Cmd+Enter to execute)" id="godmode-python-input"></textarea>
+              <pre id="godmode-python-output">&gt; System Ready. Awaiting commands...</pre>
+            </article>
+            <article class="god-mode-widget agent-swarm">
+              <h3>Agent Swarm Status</h3>
+              <div class="swarm-task">
+                <div class="swarm-dot"></div>
+                <span>Task 1: Core System Analysis</span>
+                <div class="swarm-progress"><div class="swarm-progress-bar" style="animation-delay: 0s;"></div></div>
+              </div>
+              <div class="swarm-task">
+                <div class="swarm-dot" style="background:var(--ok);"></div>
+                <span>Task 2: Data Indexing Protocol</span>
+                <div class="swarm-progress"><div class="swarm-progress-bar" style="background:var(--ok); animation-delay: 1s;"></div></div>
+              </div>
+              <div class="swarm-task">
+                <div class="swarm-dot" style="background:var(--danger);"></div>
+                <span>Task 3: Background Threat Scan</span>
+                <div class="swarm-progress"><div class="swarm-progress-bar" style="background:var(--danger); animation-delay: 2s;"></div></div>
+              </div>
+            </article>
+            <article class="god-mode-widget browser-view">
+              <div class="browser-spinner"></div>
+            </article>
+          </div>
         </section>
       </main>
     </div>

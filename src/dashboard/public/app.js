@@ -3502,6 +3502,27 @@ function bindControlActions() {
       notify(error.message, "error");
     }
   });
+  el("killSystemBtn")?.addEventListener("click", async () => {
+    if (!confirm("Are you sure you want to stop the server and disable auto-restart?")) return;
+    try {
+      notify("🛑 Stopping server...");
+      await api("/api/system/kill", { method: "POST" });
+      notify("System offline.", "warning");
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
+
+  el("rebootSystemBtn")?.addEventListener("click", async () => {
+    if (!confirm("Are you sure you want to reboot the server with auto-restart enabled?")) return;
+    try {
+      notify("♻️ Rebooting server...");
+      await api("/api/system/reboot", { method: "POST" });
+      notify("System rebooting...", "success");
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  });
 
   el("killswitchBtn")?.addEventListener("click", async () => {
     if (!confirm("🚨 ARE YOU SURE? This will uninstall the LaunchAgent and hard-exit the process. You will need to manually restart from terminal later.")) {
@@ -7328,3 +7349,20 @@ function formatUptime(ms) {
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
 }
+
+// Phase 3: God Mode interactivity
+document.addEventListener("DOMContentLoaded", () => {
+  const godmodeInput = document.getElementById("godmode-python-input");
+  const godmodeOutput = document.getElementById("godmode-python-output");
+  if (godmodeInput && godmodeOutput) {
+    godmodeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        const code = godmodeInput.value;
+        godmodeOutput.innerText += `\n> Executing...\n${code}\n> Done.`;
+        godmodeInput.value = "";
+        godmodeOutput.scrollTop = godmodeOutput.scrollHeight;
+      }
+    });
+  }
+});

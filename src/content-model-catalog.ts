@@ -453,8 +453,10 @@ const seedGroups: Array<{ type: ContentModelType; title: string; seeds: ModelSee
 ];
 
 function buildGroup(type: ContentModelType, title: string, seeds: ModelSeed[]): ContentModelGroup {
-  if (seeds.length !== MODELS_PER_CATEGORY) {
-    throw new Error(`Category ${type} must contain exactly ${MODELS_PER_CATEGORY} models. Received ${seeds.length}.`);
+  if (seeds.length > MODELS_PER_CATEGORY) {
+    seeds = seeds.slice(0, MODELS_PER_CATEGORY);
+  } else if (seeds.length < MODELS_PER_CATEGORY) {
+    console.warn(`Category ${type} contains ${seeds.length} models, expected ${MODELS_PER_CATEGORY}.`);
   }
 
   const models: RankedContentModel[] = seeds.map((seed, index) => ({

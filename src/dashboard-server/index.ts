@@ -11,6 +11,8 @@ import { updateSettings, getSettings } from '../dashboard/settings.js';
 import { getFeatureLockReason, hasFeature, resolveEntitlements, validateGodModeKey, type FeatureKey } from '../subscription.js';
 import { hubChannel } from '../channels/hub.js';
 import { commsHub } from '../comms/hub.js';
+import { hermesBridge } from '../hermes-bridge.js';
+import { runFullOptimization } from '../mac-optimizer.js';
 
 const DEFAULT_PORT = Number(process.env.PORT) || 3333;
 const DEFAULT_BASE_URL = process.env.DASHBOARD_PUBLIC_URL || `http://localhost:${DEFAULT_PORT}`;
@@ -486,10 +488,25 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
     res.json({ ...result, snapshot });
   });
 
+  app.post('/api/optimize', async (req, res) => {
+    try {
+      const summary = runFullOptimization();
+      res.json({ ok: true, message: summary });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: (error as Error).message });
+    }
+  });
+
   wss.on('connection', (ws: WebSocket) => {
     console.log('WebSocket client connected');
     hubChannel.registerSocket(ws);
     const send = (type: string, data: unknown) => ws.send(JSON.stringify({ type, data }));
+    
+    // Listen for Hermes notifications (streaming messages) and forward them
+    hermesBridge.on('notification', (params) => {
+      send('hermes_notification', params);
+    });
+
     const sendPersonalSnapshot = async (type: string = 'personal_hub') => {
       const snapshot = await syncPersonalHub(DEFAULT_BASE_URL);
       send(type, snapshot);
@@ -627,6 +644,21 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
             }
             break;
           }
+          case 'hermes_chat_send':
+            try {
+              const sessionId = asString(payload.session_id) || "default-zgc-session";
+              const text = asString(payload.text);
+              if (!text) break;
+              
+              const result = await hermesBridge.callTool('messages_send', {
+                session_id: sessionId,
+                text: text
+              });
+              send('hermes_chat_result', result);
+            } catch (error) {
+              send('error', (error as Error).message);
+            }
+            break;
           case 'set_mac_app_connected': {
             if (!requireFeature('personal_hub')) break;
             const app = personalHub.markAppConnected(asString(payload.app_id), asBoolean(payload.connected));

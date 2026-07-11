@@ -68,6 +68,10 @@ free_memory_mb() {
   free_pages="$(vm_stat | awk '/Pages free:/{gsub("\\.","",$3); print $3; exit}')"
   local speculative_pages
   speculative_pages="$(vm_stat | awk '/Pages speculative:/{gsub("\\.","",$3); print $3; exit}')"
+  local inactive_pages
+  inactive_pages="$(vm_stat | awk '/Pages inactive:/{gsub("\\.","",$3); print $3; exit}')"
+  local purgeable_pages
+  purgeable_pages="$(vm_stat | awk '/Pages purgeable:/{gsub("\\.","",$3); print $3; exit}')"
 
   if [[ ! "${page_size}" =~ ^[0-9]+$ ]]; then
     echo "-1"
@@ -79,8 +83,14 @@ free_memory_mb() {
   if [[ ! "${speculative_pages}" =~ ^[0-9]+$ ]]; then
     speculative_pages=0
   fi
+  if [[ ! "${inactive_pages}" =~ ^[0-9]+$ ]]; then
+    inactive_pages=0
+  fi
+  if [[ ! "${purgeable_pages}" =~ ^[0-9]+$ ]]; then
+    purgeable_pages=0
+  fi
 
-  local total_free_pages=$((free_pages + speculative_pages))
+  local total_free_pages=$((free_pages + speculative_pages + inactive_pages + purgeable_pages))
   echo $(((total_free_pages * page_size) / 1024 / 1024))
 }
 

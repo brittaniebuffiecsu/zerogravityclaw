@@ -17,6 +17,11 @@ export default defineConfig({
       renderer: {},
     }),
   ],
+  build: {
+    minify: 'esbuild',
+    cssMinify: true,
+    chunkSizeWarningLimit: 1000,
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

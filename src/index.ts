@@ -21,6 +21,7 @@ import { runFullOptimization } from "./mac-optimizer.js";
 import { runEliteGuardAudit } from "./codebase-guardian.js";
 import { getRecentIncidents, recordIncident } from "./safety/incidents.js";
 import { councilOfMinds } from "./council-of-minds.js";
+import { hermesBridge } from "./hermes-bridge.js";
 
 const STARTUP_CRASH_WINDOW_MS = 20 * 60 * 1000;
 
@@ -157,6 +158,14 @@ async function main() {
     });
   } catch (error) {
     console.error(`  ⚠️ Failed to mount hybrid server components: ${error}`);
+  }
+
+  // Start the Hermes Core internal microservice
+  try {
+    await hermesBridge.start();
+    console.log("  ✅ Hermes Core Microservice initialized.");
+  } catch (err) {
+    console.error(`  ⚠️ Failed to start Hermes Core: ${err}`);
   }
 
   if (disableTelegram) {
