@@ -32,27 +32,27 @@
     "mac:optimizer": "tsx src/scripts/run-mac-optimizer.ts"
   },
   "dependencies": {
-    "axios": "^1.13.5",
+    "axios": "^1.18.1",
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",
     "discord.js": "^14.25.1",
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
     "feedparser": "^2.2.10",
-    "form-data": "^4.0.5",
+    "form-data": "^4.0.6",
     "grammy": "^1.35.0",
     "groq-sdk": "^0.37.0",
     "msedge-tts": "^2.0.4",
-    "multer": "^2.0.2",
+    "multer": "^2.2.0",
     "node-cron": "^4.2.1",
     "node-fetch": "^3.3.2",
-    "nodemailer": "^8.0.1",
+    "nodemailer": "^9.0.1",
     "openai": "^6.22.0",
     "puppeteer": "^24.37.5",
     "twilio": "^5.12.2",
-    "uuid": "^13.0.0",
+    "uuid": "^14.0.0",
     "vectra": "^0.12.3",
-    "ws": "^8.19.0"
+    "ws": "^8.21.1"
   },
   "devDependencies": {
     "@types/cheerio": "^0.22.35",
@@ -67,7 +67,7 @@
     "@types/puppeteer": "^5.4.7",
     "@types/uuid": "^10.0.0",
     "@types/ws": "^8.18.1",
-    "tsx": "^4.19.3",
+    "tsx": "^4.23.1",
     "typescript": "^5.7.3"
   }
 }
