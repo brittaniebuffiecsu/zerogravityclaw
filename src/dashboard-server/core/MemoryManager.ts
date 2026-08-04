@@ -1,6 +1,8 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { Agent, Message, Task } from '../types.js';
+import { errorMessage, logError } from '../../errors.js';
+import { isMissingFileError, quarantineCorruptFile } from '../../data-store.js';
 
 interface MemoryData {
   agents: Agent[];
@@ -13,12 +15,19 @@ export class MemoryManager {
   private dataDir: string;
   private memoryFile: string;
   private memory: MemoryData;
+  private ready: Promise<void>;
 
   constructor(dataDir: string = './data') {
     this.dataDir = dataDir;
     this.memoryFile = path.join(dataDir, 'memory.json');
     this.memory = { agents: [], messages: [], tasks: [], userPreferences: {} };
-    this.initialize();
+    this.ready = this.initialize();
+    this.ready.catch((error) => logError('MemoryManager', `Initialization failed: ${errorMessage(error)}`));
+  }
+
+  /** Resolves once persisted state has been loaded. */
+  whenReady(): Promise<void> {
+    return this.ready.catch(() => undefined);
   }
 
   private async initialize(): Promise<void> {
@@ -27,17 +36,24 @@ export class MemoryManager {
   }
 
   private async ensureDataDir(): Promise<void> {
-    try { await fs.mkdir(this.dataDir, { recursive: true }); } catch {}
+    await fs.mkdir(this.dataDir, { recursive: true });
   }
 
   private async loadMemory(): Promise<void> {
     try {
       const data = await fs.readFile(this.memoryFile, 'utf-8');
       this.memory = JSON.parse(data);
-    } catch { this.memory = { agents: [], messages: [], tasks: [], userPreferences: {} }; }
+    } catch (error) {
+      if (!isMissingFileError(error)) {
+        logError('MemoryManager', `Failed to read ${this.memoryFile}: ${errorMessage(error)}`);
+        quarantineCorruptFile('MemoryManager', this.memoryFile);
+      }
+      this.memory = { agents: [], messages: [], tasks: [], userPreferences: {} };
+    }
   }
 
   private async saveMemory(): Promise<void> {
+    await this.whenReady();
     await fs.writeFile(this.memoryFile, JSON.stringify(this.memory, null, 2));
   }
 

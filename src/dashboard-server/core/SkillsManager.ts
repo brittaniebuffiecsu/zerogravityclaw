@@ -2,6 +2,8 @@ import fs from 'fs/promises';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { Skill } from '../types.js';
+import { errorMessage, logError } from '../../errors.js';
+import { isMissingFileError, quarantineCorruptFile } from '../../data-store.js';
 
 const defaultSkills: Omit<Skill, 'id'>[] = [
   { name: 'Web Search', description: 'Search the web for information', category: 'native', enabled: true, version: '1.0.0' },
@@ -30,11 +32,18 @@ export class SkillsManager {
   private skills: Map<string, Skill> = new Map();
   private dataDir: string;
   private skillsFile: string;
+  private ready: Promise<void>;
 
   constructor(dataDir: string = './data') {
     this.dataDir = dataDir;
     this.skillsFile = path.join(dataDir, 'skills.json');
-    this.initialize();
+    this.ready = this.initialize();
+    this.ready.catch((error) => logError('SkillsManager', `Initialization failed: ${errorMessage(error)}`));
+  }
+
+  /** Resolves once persisted skills have been loaded. */
+  whenReady(): Promise<void> {
+    return this.ready.catch(() => undefined);
   }
 
   private async initialize(): Promise<void> {
@@ -44,7 +53,7 @@ export class SkillsManager {
   }
 
   private async ensureDataDir(): Promise<void> {
-    try { await fs.mkdir(this.dataDir, { recursive: true }); } catch {}
+    await fs.mkdir(this.dataDir, { recursive: true });
   }
 
   private async loadSkills(): Promise<void> {
@@ -52,10 +61,19 @@ export class SkillsManager {
       const data = await fs.readFile(this.skillsFile, 'utf-8');
       const skills: Skill[] = JSON.parse(data);
       skills.forEach(skill => this.skills.set(skill.id, skill));
-    } catch {}
+    } catch (error) {
+      if (isMissingFileError(error)) return;
+      logError('SkillsManager', `Failed to read ${this.skillsFile}: ${errorMessage(error)}`);
+      quarantineCorruptFile('SkillsManager', this.skillsFile);
+    }
   }
 
   private async saveSkills(): Promise<void> {
+    await this.whenReady();
+    await this.persistSkills();
+  }
+
+  private async persistSkills(): Promise<void> {
     const skills = Array.from(this.skills.values());
     await fs.writeFile(this.skillsFile, JSON.stringify(skills, null, 2));
   }
@@ -65,7 +83,7 @@ export class SkillsManager {
       const id = uuidv4();
       this.skills.set(id, { ...skill, id });
     });
-    await this.saveSkills();
+    await this.persistSkills();
   }
 
   getSkill(skillId: string): Skill | undefined { return this.skills.get(skillId); }

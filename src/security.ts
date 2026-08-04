@@ -5,6 +5,8 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join, resolve, relative } from "path";
 import crypto from "crypto";
+import { errorMessage, logError } from "./errors.js";
+import { quarantineCorruptFile } from "./data-store.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const SECURITY_FILE = join(DATA_DIR, "security.json");
@@ -140,7 +142,9 @@ class SecurityManager {
       try {
         const saved = JSON.parse(readFileSync(SECURITY_FILE, "utf-8"));
         return this.enforceBaselinePolicy({ ...DEFAULT_CONFIG, ...saved });
-      } catch {
+      } catch (error) {
+        logError("security", `Failed to load ${SECURITY_FILE}: ${errorMessage(error)}. Falling back to the default policy.`);
+        quarantineCorruptFile("security", SECURITY_FILE);
         return this.enforceBaselinePolicy(DEFAULT_CONFIG);
       }
     }

@@ -18,6 +18,7 @@ import {
   suggestEliteMembersForMessage,
 } from "./elite-agent-team.js";
 import { getControlCenterState } from "./dashboard/control-center.js";
+import { errorMessage, logWarning } from "./errors.js";
 import { proposalRegistry } from "./proposals.js";
 import { snapshotManager } from "./safety/snapshot.js";
 import { getNextMostPowerfulFreeModel, getRouterPressure } from "./llm/router.js";
@@ -177,7 +178,9 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
       // ── Auto-memorize successful solution chains (Phase 18) ──
       if (toolChain.length > 0) {
         const solutionSummary = `Solved "${userMessage.slice(0, 100)}" using: ${toolChain.join(" → ")}`;
-        await addMemory(solutionSummary, "solutions").catch(() => {});
+        await addMemory(solutionSummary, "solutions").catch((error) =>
+          logWarning("agent", `Failed to store solution memory: ${errorMessage(error)}`),
+        );
       }
 
       return finalText || "(No response generated)";
@@ -194,13 +197,17 @@ export async function runSoloAgent(userMessage: string, systemInstruction?: stri
       const { name, arguments: argsStr } = toolCall.function;
 
       let args: Record<string, unknown> = {};
+      let argsError: string | null = null;
       try {
         args = argsStr ? JSON.parse(argsStr) : {};
-      } catch {
-        // If argument parsing fails, pass empty object
+      } catch (error) {
+        argsError = errorMessage(error);
+        logWarning("agent", `Invalid arguments for tool "${name}": ${argsError}`);
       }
 
-      const result = await executeTool(name, args, proposalId);
+      const result = argsError
+        ? `Error: Could not parse the arguments for "${name}" (${argsError}). Call the tool again with valid JSON arguments.`
+        : await executeTool(name, args, proposalId);
       console.log(`  📋 ${name} → ${result.slice(0, 100)}${result.length > 100 ? "…" : ""}`);
 
       logActivity("tool_call", "internal", `${name}(${argsStr ?? "{}"})`, { tool: name });

@@ -1,6 +1,7 @@
 import { spawn, ChildProcessWithoutNullStreams } from "child_process";
 import { join } from "path";
 import { homedir } from "os";
+import { errorMessage, logError } from "./errors.js";
 
 export interface TerminalSession {
   name: string;
@@ -47,6 +48,15 @@ class TerminalManager {
     child.stdout.on("data", (data) => this.handleData(name, data));
     child.stderr.on("data", (data) => this.handleData(name, data));
 
+    child.on("error", (error) => {
+      logError("terminal-manager", `Session "${name}" failed: ${errorMessage(error)}`);
+      const s = this.sessions.get(name);
+      if (s && s.process === child) {
+        s.status = "terminated";
+        s.outputBuffer.push(`\n[Failed to run "${command}": ${errorMessage(error)}]`);
+      }
+    });
+
     child.on("close", (code) => {
       if (this.sessions.has(name)) {
         const s = this.sessions.get(name)!;
@@ -77,7 +87,12 @@ class TerminalManager {
       return `Error: Terminal session "${name}" is not running.`;
     }
 
-    session.process.stdin.write(input.endsWith("\n") ? input : input + "\n");
+    try {
+      session.process.stdin.write(input.endsWith("\n") ? input : input + "\n");
+    } catch (error) {
+      logError("terminal-manager", `Failed to write to session "${name}": ${errorMessage(error)}`);
+      return `Error: Failed to send input to session "${name}": ${errorMessage(error)}`;
+    }
     return `Input sent to session "${name}".`;
   }
 

@@ -1,6 +1,7 @@
 import { runAgent } from "../agent.js";
 import { logActivity } from "../dashboard/activity-log.js";
 import type { BaseChannel, IncomingMessage, OutboundMessage } from "./types.js";
+import { errorMessage, logError } from "../errors.js";
 
 export class CommunicationHub {
   private channels: Map<string, BaseChannel> = new Map();
@@ -60,11 +61,14 @@ export class CommunicationHub {
       const fallbackMessage = quotaError
         ? "⚠️ I’m rate-limited right now. I’m auto-switching to the strongest free fallback model and stabilizing. Please retry in about 1-2 minutes."
         : "⚠️ I encountered an error processing your request. Please try again later.";
-      await this.sendResponse({
+      const delivered = await this.sendResponse({
         channelId: message.channelId,
         chatId: message.chatId,
         content: fallbackMessage,
       });
+      if (!delivered) {
+        console.error(`💥 Hub could not deliver the error notice to ${message.channelId}.`);
+      }
     }
   }
 
@@ -99,7 +103,9 @@ export class CommunicationHub {
           channelId: channel.id,
           chatId: 0, 
           content,
-        }).catch(() => {});
+        }).catch((error) =>
+          logError("comms-hub", `Broadcast to ${channel.name} failed: ${errorMessage(error)}`),
+        );
       }
     }
   }
