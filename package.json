@@ -27,6 +27,9 @@
     "app:launchd:install": "bash scripts/install-launch-agent.sh",
     "app:launchd:remove": "bash scripts/install-launch-agent.sh --uninstall",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "voice:extract": "tsx src/scripts/extract-voice.ts",
     "voice:server": "./src/tts-server/venv/bin/python src/tts-server/server.py",
     "mac:optimizer": "tsx src/scripts/run-mac-optimizer.ts"
@@ -67,7 +70,9 @@
     "@types/puppeteer": "^5.4.7",
     "@types/uuid": "^10.0.0",
     "@types/ws": "^8.18.1",
+    "@vitest/coverage-v8": "^3.2.7",
     "tsx": "^4.19.3",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^3.2.7"
   }
 }

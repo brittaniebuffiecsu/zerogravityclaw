@@ -41,3 +41,6 @@ data/
 
 # Local Netlify folder
 .netlify
+
+# Test coverage output
+coverage/
