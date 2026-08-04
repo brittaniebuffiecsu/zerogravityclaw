@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { readJsonFile, writeJsonFile } from "./utils/json-store.js";
 
 export interface EliteAgentMember {
   id: string;
@@ -682,38 +683,17 @@ function ensureTeamPromptFile(): void {
 }
 
 function loadTrainingState(): EliteAgentTrainingState {
-  mkdirSync(DATA_DIR, { recursive: true });
-
-  if (!existsSync(TRAINING_FILE)) {
-    return {
-      updatedAt: new Date().toISOString(),
-      runCounts: {},
-      lastRunAt: {},
-      learningNotes: {},
-    };
-  }
-
-  try {
-    const raw = JSON.parse(readFileSync(TRAINING_FILE, "utf-8")) as Partial<EliteAgentTrainingState>;
-    return {
-      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
-      runCounts: raw.runCounts && typeof raw.runCounts === "object" ? raw.runCounts : {},
-      lastRunAt: raw.lastRunAt && typeof raw.lastRunAt === "object" ? raw.lastRunAt : {},
-      learningNotes: raw.learningNotes && typeof raw.learningNotes === "object" ? raw.learningNotes : {},
-    };
-  } catch {
-    return {
-      updatedAt: new Date().toISOString(),
-      runCounts: {},
-      lastRunAt: {},
-      learningNotes: {},
-    };
-  }
+  const raw = readJsonFile<Partial<EliteAgentTrainingState>>(TRAINING_FILE, {});
+  return {
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
+    runCounts: raw.runCounts && typeof raw.runCounts === "object" ? raw.runCounts : {},
+    lastRunAt: raw.lastRunAt && typeof raw.lastRunAt === "object" ? raw.lastRunAt : {},
+    learningNotes: raw.learningNotes && typeof raw.learningNotes === "object" ? raw.learningNotes : {},
+  };
 }
 
 function saveTrainingState(nextState: EliteAgentTrainingState): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(TRAINING_FILE, JSON.stringify(nextState, null, 2), "utf-8");
+  writeJsonFile(TRAINING_FILE, nextState);
 }
 
 export function getEliteAgentTeam(): EliteAgentMember[] {

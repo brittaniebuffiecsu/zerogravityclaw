@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { readJsonFile, writeJsonFile } from "../utils/json-store.js";
 
 export interface BadBitchModeSettings {
   enabled: boolean;
@@ -20,23 +20,13 @@ const DEFAULT_SETTINGS: BadBitchModeSettings = {
 };
 
 export function getBadBitchSettings(): BadBitchModeSettings {
-  mkdirSync(DATA_DIR, { recursive: true });
-  if (!existsSync(BAD_BITCH_CONFIG_FILE)) {
-    return DEFAULT_SETTINGS;
-  }
-  try {
-    const raw = readFileSync(BAD_BITCH_CONFIG_FILE, "utf-8");
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+  const saved = readJsonFile<Partial<BadBitchModeSettings>>(BAD_BITCH_CONFIG_FILE, {});
+  return { ...DEFAULT_SETTINGS, ...saved };
 }
 
 export function saveBadBitchSettings(settings: Partial<BadBitchModeSettings>): void {
   const current = getBadBitchSettings();
-  const next = { ...current, ...settings, lastToggledAt: new Date().toISOString() };
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(BAD_BITCH_CONFIG_FILE, JSON.stringify(next, null, 2), "utf-8");
+  writeJsonFile(BAD_BITCH_CONFIG_FILE, { ...current, ...settings, lastToggledAt: new Date().toISOString() });
 }
 
 export function isBadBitchModeEnabled(): boolean {

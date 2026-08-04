@@ -1,5 +1,5 @@
-import fs from "node:fs";
 import path from "node:path";
+import { ensureDir, readJsonFile, writeJsonFile } from "../../utils/json-store.js";
 import { randomUUID } from "node:crypto";
 import type { ReviewEmail } from "./PersonalIntelligence.js";
 
@@ -230,27 +230,15 @@ export class InboxPowerSuite {
   }
 
   private ensureDataDir(): void {
-    if (!fs.existsSync(this.dataDir)) {
-      fs.mkdirSync(this.dataDir, { recursive: true });
-    }
+    ensureDir(this.dataDir);
   }
 
   private loadState(): void {
-    if (!fs.existsSync(this.dataFile)) return;
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.dataFile, "utf-8")) as Partial<PersistedState>;
-      this.state.rules = Array.isArray(raw.rules) ? raw.rules : [];
-      this.state.senderProfiles = Array.isArray(raw.senderProfiles) ? raw.senderProfiles : [];
-      this.state.readLaterIds = Array.isArray(raw.readLaterIds) ? raw.readLaterIds : [];
-      this.state.actionHistory = Array.isArray(raw.actionHistory) ? raw.actionHistory : [];
-    } catch {
-      this.state = {
-        rules: [],
-        senderProfiles: [],
-        readLaterIds: [],
-        actionHistory: [],
-      };
-    }
+    const raw = readJsonFile<Partial<PersistedState>>(this.dataFile, {});
+    this.state.rules = Array.isArray(raw.rules) ? raw.rules : [];
+    this.state.senderProfiles = Array.isArray(raw.senderProfiles) ? raw.senderProfiles : [];
+    this.state.readLaterIds = Array.isArray(raw.readLaterIds) ? raw.readLaterIds : [];
+    this.state.actionHistory = Array.isArray(raw.actionHistory) ? raw.actionHistory : [];
   }
 
   private saveState(): void {
@@ -260,7 +248,7 @@ export class InboxPowerSuite {
       readLaterIds: this.state.readLaterIds.slice(-5000),
       actionHistory: this.state.actionHistory.slice(-HISTORY_LIMIT),
     };
-    fs.writeFileSync(this.dataFile, JSON.stringify(persisted, null, 2));
+    writeJsonFile(this.dataFile, persisted);
   }
 
   private ensureDefaultRules(): void {

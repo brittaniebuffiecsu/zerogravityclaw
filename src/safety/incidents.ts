@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { readJsonArray, writeJsonFile } from "../utils/json-store.js";
 
 export type IncidentKind = "crash" | "repair" | "alert";
 
@@ -20,25 +20,12 @@ let cache: IncidentRecord[] | null = null;
 
 function loadIncidents(): IncidentRecord[] {
   if (cache) return cache;
-  mkdirSync(DATA_DIR, { recursive: true });
-  if (!existsSync(INCIDENTS_FILE)) {
-    cache = [];
-    return cache;
-  }
-
-  try {
-    const parsed = JSON.parse(readFileSync(INCIDENTS_FILE, "utf-8"));
-    cache = Array.isArray(parsed) ? (parsed as IncidentRecord[]) : [];
-  } catch {
-    cache = [];
-  }
-
+  cache = readJsonArray<IncidentRecord>(INCIDENTS_FILE);
   return cache;
 }
 
 function saveIncidents(records: IncidentRecord[]): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(INCIDENTS_FILE, JSON.stringify(records, null, 2));
+  writeJsonFile(INCIDENTS_FILE, records);
   cache = records;
 }
 

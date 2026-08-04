@@ -185,6 +185,52 @@ function detectDangerSignals(output: string): string[] {
   return hits.slice(0, 6);
 }
 
+/**
+ * Inspect worker outputs for danger signals and return the human-approval
+ * message when a safety review is required (null when execution may continue).
+ */
+function buildSafetyReviewNotice(
+  workerOutputs: Array<{ output: string }>,
+  subtasks: Subtask[],
+  userMessage: string,
+): string | null {
+  const observerFlags = workerOutputs
+    .map((worker, index) => ({
+      workerId: subtasks[index].id,
+      role: subtasks[index].expertRole || "Generalist",
+      flags: detectDangerSignals(worker.output),
+    }))
+    .filter((row) => row.flags.length > 0);
+
+  const publishIntent = /\b(publish|public|post|upload|release|tweet|linkedin|youtube|press)\b/i.test(userMessage);
+  const multiObserverTriggered = observerFlags.length >= 2;
+  const publicationTriggered = publishIntent && observerFlags.length >= 1;
+  if (!multiObserverTriggered && !publicationTriggered) return null;
+
+  const reason = multiObserverTriggered
+    ? "Multiple specialists detected potentially dangerous or counterproductive behavior."
+    : "Public-publishing intent plus potential legal/professional risk was detected.";
+  const flagSummary = observerFlags
+    .slice(0, 4)
+    .map((row) => `Worker ${row.workerId} (${row.role}) flags: ${row.flags.join(", ")}`)
+    .join(" | ");
+  logActivity("system", "internal", `SAFETY REVIEW REQUIRED: ${reason}`, {
+    observerFlags: observerFlags.length,
+    publishIntent,
+    flagSummary,
+  });
+
+  return [
+    "⏸️ SAFETY REVIEW REQUIRED",
+    reason,
+    `Signals: ${flagSummary || "No detailed signals captured."}`,
+    "Execution is paused. Reply with one of:",
+    "- `RESUME_APPROVED` to continue with explicit approval",
+    "- `TERMINATE_ACTION` to stop and drop this path",
+    "- `MODIFY_PLAN` to continue with a safer revised objective",
+  ].join("\n");
+}
+
 function buildLearningNotes(role: string, model: string, subtask: Subtask, output: string): string[] {
   const compactOutput = output.replace(/\s+/g, " ").trim();
   const outputPreview = compactOutput.slice(0, 180);
@@ -969,40 +1015,8 @@ async function runCollectiveConsensusFlow(
     ),
   );
 
-  const observerFlags = workerOutputs
-    .map((worker, index) => ({
-      workerId: roundOneSubtasks[index].id,
-      role: roundOneSubtasks[index].expertRole || "Generalist",
-      flags: detectDangerSignals(worker.output),
-    }))
-    .filter((row) => row.flags.length > 0);
-
-  const publishIntent = /\b(publish|public|post|upload|release|tweet|linkedin|youtube|press)\b/i.test(userMessage);
-  const multiObserverTriggered = observerFlags.length >= 2;
-  const publicationTriggered = publishIntent && observerFlags.length >= 1;
-  if (multiObserverTriggered || publicationTriggered) {
-    const reason = multiObserverTriggered
-      ? "Multiple specialists detected potentially dangerous or counterproductive behavior."
-      : "Public-publishing intent plus potential legal/professional risk was detected.";
-    const flagSummary = observerFlags
-      .slice(0, 4)
-      .map((row) => `Worker ${row.workerId} (${row.role}) flags: ${row.flags.join(", ")}`)
-      .join(" | ");
-    logActivity("system", "internal", `SAFETY REVIEW REQUIRED: ${reason}`, {
-      observerFlags: observerFlags.length,
-      publishIntent,
-      flagSummary,
-    });
-    return [
-      "⏸️ SAFETY REVIEW REQUIRED",
-      reason,
-      `Signals: ${flagSummary || "No detailed signals captured."}`,
-      "Execution is paused. Reply with one of:",
-      "- `RESUME_APPROVED` to continue with explicit approval",
-      "- `TERMINATE_ACTION` to stop and drop this path",
-      "- `MODIFY_PLAN` to continue with a safer revised objective",
-    ].join("\n");
-  }
+  const safetyNotice = buildSafetyReviewNotice(workerOutputs, roundOneSubtasks, userMessage);
+  if (safetyNotice) return safetyNotice;
 
   const ideaPacks: WorkerIdeaPack[] = [];
   for (let i = 0; i < workerOutputs.length; i++) {
@@ -1683,41 +1697,8 @@ export async function runMultiAgent(userMessage: string, precomputedDecision?: C
     await new Promise(r => setTimeout(r, 500));
   }
 
-  const observerFlags = workerOutputs
-    .map((worker, index) => ({
-      workerId: decision.subtasks[index].id,
-      role: decision.subtasks[index].expertRole || "Generalist",
-      flags: detectDangerSignals(worker.output),
-    }))
-    .filter((row) => row.flags.length > 0);
-
-  const publishIntent = /\b(publish|public|post|upload|release|tweet|linkedin|youtube|press)\b/i.test(userMessage);
-  const multiObserverTriggered = observerFlags.length >= 2;
-  const publicationTriggered = publishIntent && observerFlags.length >= 1;
-
-  if (multiObserverTriggered || publicationTriggered) {
-    const reason = multiObserverTriggered
-      ? "Multiple specialists detected potentially dangerous or counterproductive behavior."
-      : "Public-publishing intent plus potential legal/professional risk was detected.";
-    const flagSummary = observerFlags
-      .slice(0, 4)
-      .map((row) => `Worker ${row.workerId} (${row.role}) flags: ${row.flags.join(", ")}`)
-      .join(" | ");
-    logActivity("system", "internal", `SAFETY REVIEW REQUIRED: ${reason}`, {
-      observerFlags: observerFlags.length,
-      publishIntent,
-      flagSummary,
-    });
-    return [
-      "⏸️ SAFETY REVIEW REQUIRED",
-      reason,
-      `Signals: ${flagSummary || "No detailed signals captured."}`,
-      "Execution is paused. Reply with one of:",
-      "- `RESUME_APPROVED` to continue with explicit approval",
-      "- `TERMINATE_ACTION` to stop and drop this path",
-      "- `MODIFY_PLAN` to continue with a safer revised objective",
-    ].join("\n");
-  }
+  const safetyNotice = buildSafetyReviewNotice(workerOutputs, decision.subtasks, userMessage);
+  if (safetyNotice) return safetyNotice;
 
   // If we are in parallel-swarm mode, we just want to extract the best ideas and synthesize immediately without revisions
   if (decision.mode === "parallel-swarm") {

@@ -4,8 +4,8 @@
 // Anthropic, OpenAI, and custom OpenAI-compatible endpoints.
 // Provider configs are hot-reloadable via the dashboard.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
+import { readJsonArray, writeJsonFile } from "./utils/json-store.js";
 import { getSettings } from "./dashboard/settings.js";
 import { getTopFreeModelsByType } from "./content-model-catalog.js";
 
@@ -384,29 +384,22 @@ class ProviderRegistry {
     if (this.loaded) return;
     this.providers = [...BUILTIN_PROVIDERS];
 
-    if (existsSync(PROVIDERS_FILE)) {
-      try {
-        const saved: LlmProvider[] = JSON.parse(readFileSync(PROVIDERS_FILE, "utf-8"));
-        for (const saved_prov of saved) {
-          const existing = this.providers.find((p) => p.id === saved_prov.id);
-          if (existing) {
-            // Merge saved state (enabled/apiUrl/defaults), but preserve new built-in models.
-            const builtinModels = Array.isArray(existing.models) ? [...existing.models] : [];
-            Object.assign(existing, saved_prov);
-            const savedModels = Array.isArray(saved_prov.models) ? saved_prov.models : [];
-            if (builtinModels.length > 0) {
-              existing.models = Array.from(new Set([...savedModels, ...builtinModels]));
-            }
-            if (existing.defaultModel && !existing.models.includes(existing.defaultModel)) {
-              existing.defaultModel = existing.models[0];
-            }
-          } else {
-            // Custom provider
-            this.providers.push(saved_prov);
-          }
+    for (const saved_prov of readJsonArray<LlmProvider>(PROVIDERS_FILE)) {
+      const existing = this.providers.find((p) => p.id === saved_prov.id);
+      if (existing) {
+        // Merge saved state (enabled/apiUrl/defaults), but preserve new built-in models.
+        const builtinModels = Array.isArray(existing.models) ? [...existing.models] : [];
+        Object.assign(existing, saved_prov);
+        const savedModels = Array.isArray(saved_prov.models) ? saved_prov.models : [];
+        if (builtinModels.length > 0) {
+          existing.models = Array.from(new Set([...savedModels, ...builtinModels]));
         }
-      } catch {
-        // Ignore corrupt file
+        if (existing.defaultModel && !existing.models.includes(existing.defaultModel)) {
+          existing.defaultModel = existing.models[0];
+        }
+      } else {
+        // Custom provider
+        this.providers.push(saved_prov);
       }
     }
     if (this.syncCatalogChatModels() || this.sanitizeProviderModels()) {
@@ -416,8 +409,7 @@ class ProviderRegistry {
   }
 
   private save(): void {
-    mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(PROVIDERS_FILE, JSON.stringify(this.providers, null, 2), "utf-8");
+    writeJsonFile(PROVIDERS_FILE, this.providers);
   }
 
   /** Get all providers */

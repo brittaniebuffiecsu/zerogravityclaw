@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync } from "fs";
 import { dirname, join } from "path";
+import { readJsonFile, writeJsonFile } from "../utils/json-store.js";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -78,13 +79,10 @@ function nowIso(): string {
 }
 
 function save(): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(CONTROL_FILE, JSON.stringify(state, null, 2), "utf-8");
+  writeJsonFile(CONTROL_FILE, state);
 }
 
 export function loadControlCenterState(): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-
   if (!existsSync(CONTROL_FILE)) {
     state = structuredClone(DEFAULT_STATE);
     save();
@@ -92,7 +90,7 @@ export function loadControlCenterState(): void {
   }
 
   try {
-    const raw = JSON.parse(readFileSync(CONTROL_FILE, "utf-8"));
+    const raw = readJsonFile<Partial<ControlCenterState>>(CONTROL_FILE, {});
     state = {
       tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
       runs: Array.isArray(raw.runs) ? raw.runs.slice(0, MAX_RUN_HISTORY) : [],

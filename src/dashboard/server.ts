@@ -12,6 +12,8 @@ import crypto from "crypto";
 import util from "util";
 import http from "http";
 import multer from "multer";
+import { getErrorMessage, isCapacityError } from "../utils/errors.js";
+import { stripMarkdownForSpeech } from "../utils/text.js";
 import {
   getActivities,
   getTodayStats,
@@ -937,8 +939,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
         output: result.output,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ error: message, status: getPublicUrlStatus() });
+      res.status(500).json({ error: getErrorMessage(error), status: getPublicUrlStatus() });
     }
   });
 
@@ -954,8 +955,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
         output: result.output,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ error: message, status: getPublicUrlStatus() });
+      res.status(500).json({ error: getErrorMessage(error), status: getPublicUrlStatus() });
     }
   });
 
@@ -2181,6 +2181,65 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     });
   });
 
+  /**
+   * Shared chat pipeline for the agent endpoints: validation, runtime-flag
+   * guard, run tracking and graceful degradation on provider capacity errors.
+   */
+  const handleAgentRequest = async (
+    res: express.Response,
+    message: unknown,
+    run: { title: string; metadata: Record<string, unknown> },
+  ): Promise<void> => {
+    if (!message) {
+      res.status(400).json({ error: "Missing 'message' field" });
+      return;
+    }
+
+    if (!runtimeFlags.agentChatEnabled) {
+      res.status(503).json({ error: "Agent chat is currently disabled by runtime controls." });
+      return;
+    }
+
+    const tracked = addRun({
+      kind: "agent",
+      title: run.title,
+      input: String(message),
+      status: "running",
+      metadata: run.metadata,
+    });
+    updateRun(tracked.id, { startedAt: new Date().toISOString() });
+
+    try {
+      const result = await runAgent(String(message));
+      updateRun(tracked.id, {
+        status: "completed",
+        endedAt: new Date().toISOString(),
+        outputPreview: preview(result),
+      });
+      res.json({ response: result });
+    } catch (err) {
+      const errorMessage = getErrorMessage(err);
+      if (isCapacityError(errorMessage)) {
+        const fallback =
+          "I’m at model capacity right now due provider limits. I saved your request and can continue once limits refresh.";
+        updateRun(tracked.id, {
+          status: "completed",
+          endedAt: new Date().toISOString(),
+          outputPreview: preview(fallback),
+          error: errorMessage,
+        });
+        res.json({ response: fallback, degraded: true, error: errorMessage });
+        return;
+      }
+      updateRun(tracked.id, {
+        status: "failed",
+        endedAt: new Date().toISOString(),
+        error: errorMessage,
+      });
+      res.status(500).json({ error: errorMessage });
+    }
+  };
+
   app.post("/webhook", async (req, res) => {
     const authHeader = req.headers.authorization;
     const token = process.env.WEBHOOK_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
@@ -2189,112 +2248,21 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       return;
     }
 
-    const { message } = req.body;
-    if (!message) {
-      res.status(400).json({ error: "Missing 'message' field" });
-      return;
-    }
-
-    if (!runtimeFlags.agentChatEnabled) {
-      res.status(503).json({ error: "Agent chat is currently disabled by runtime controls." });
-      return;
-    }
-
-    const run = addRun({
-      kind: "agent",
+    await handleAgentRequest(res, req.body?.message, {
       title: "Webhook request",
-      input: String(message),
-      status: "running",
       metadata: { source: "webhook" },
     });
-    updateRun(run.id, { startedAt: new Date().toISOString() });
-
-    try {
-      const result = await runAgent(message);
-      updateRun(run.id, {
-        status: "completed",
-        endedAt: new Date().toISOString(),
-        outputPreview: preview(result),
-      });
-      res.json({ response: result });
-    } catch (err: any) {
-      const errorMessage = err?.message || String(err);
-      const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout|tool_use_failed/i.test(errorMessage);
-      if (capacityIssue) {
-        const fallback =
-          "I’m at model capacity right now due provider limits. I saved your request and can continue once limits refresh.";
-        updateRun(run.id, {
-          status: "completed",
-          endedAt: new Date().toISOString(),
-          outputPreview: preview(fallback),
-          error: errorMessage,
-        });
-        res.json({ response: fallback, degraded: true, error: errorMessage });
-        return;
-      }
-      updateRun(run.id, {
-        status: "failed",
-        endedAt: new Date().toISOString(),
-        error: errorMessage,
-      });
-      res.status(500).json({ error: errorMessage });
-    }
   });
 
   app.post("/api/agent", async (req, res) => {
     const { message, history: historyInput } = req.body;
-    if (!message) {
-      res.status(400).json({ error: "Missing 'message' field" });
-      return;
-    }
-
-    if (!runtimeFlags.agentChatEnabled) {
-      res.status(503).json({ error: "Agent chat is currently disabled by runtime controls." });
-      return;
-    }
-
-    const run = addRun({
-      kind: "agent",
+    await handleAgentRequest(res, message, {
       title: "Dashboard chat",
-      input: String(message),
-      status: "running",
       metadata: {
         source: "dashboard",
         historyItems: Array.isArray(historyInput) ? historyInput.length : 0,
       },
     });
-    updateRun(run.id, { startedAt: new Date().toISOString() });
-
-    try {
-      const result = await runAgent(message);
-      updateRun(run.id, {
-        status: "completed",
-        endedAt: new Date().toISOString(),
-        outputPreview: preview(result),
-      });
-      res.json({ response: result });
-    } catch (err: any) {
-      const errorMessage = err?.message || String(err);
-      const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout|tool_use_failed/i.test(errorMessage);
-      if (capacityIssue) {
-        const fallback =
-          "I’m at model capacity right now due provider limits. I saved your request and can continue once limits refresh.";
-        updateRun(run.id, {
-          status: "completed",
-          endedAt: new Date().toISOString(),
-          outputPreview: preview(fallback),
-          error: errorMessage,
-        });
-        res.json({ response: fallback, degraded: true, error: errorMessage });
-        return;
-      }
-      updateRun(run.id, {
-        status: "failed",
-        endedAt: new Date().toISOString(),
-        error: errorMessage,
-      });
-      res.status(500).json({ error: errorMessage });
-    }
   });
 
   // ── 11. Provider Management API ─────────────────────────────────
@@ -2387,9 +2355,8 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       try {
         agentResponse = await runAgent(text);
       } catch (agentErr: any) {
-        const agentMsg = String(agentErr?.message || agentErr || "");
-        const capacityIssue = /429|rate[_\s-]?limit|tokens per|service unavailable|timeout/i.test(agentMsg);
-        agentResponse = capacityIssue
+        const agentMsg = getErrorMessage(agentErr);
+        agentResponse = isCapacityError(agentMsg)
           ? "I heard you. I'm at model capacity right now, so I saved your request and can keep supporting you through dashboard text, Telegram, email, or meetings while I recover."
           : "I heard you. I hit a temporary issue generating a full voice reply, but your message was received and logged.";
         logActivity("error", "internal", `Voice call agent fallback: ${preview(agentMsg, 240)}`);
@@ -2398,14 +2365,14 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       logConversation(`[Call] ${text}`, agentResponse);
 
       // Clean the text from Markdown tags because they sound bad when spoken
-      const spokenText = agentResponse.replace(/\[[A-Z]+:[^\]]+\]/g, "").replace(/\*\*/g, "").replace(/\*/g, "");
+      const spokenText = stripMarkdownForSpeech(agentResponse);
 
       // 3. TTS (ElevenLabs / Edge)
       let voiceBuffer: Buffer;
       try {
         voiceBuffer = await synthesizeSpeech(spokenText);
       } catch (ttsErr: any) {
-        const ttsMsg = String(ttsErr?.message || ttsErr || "");
+        const ttsMsg = getErrorMessage(ttsErr);
         logActivity("error", "internal", `Voice call TTS fallback: ${preview(ttsMsg, 240)}`);
         const safeText = Buffer.from(agentResponse, "utf8").toString("base64");
         res.setHeader("X-Agent-Text", safeText);

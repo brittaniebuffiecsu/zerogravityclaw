@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { ensureDir, readJsonFile, writeJsonFile } from '../../utils/json-store.js';
 import { randomUUID } from 'node:crypto';
 import type { Agent, Task } from '../types.js';
 
@@ -852,29 +852,18 @@ export class PersonalIntelligence {
   }
 
   private ensureDataDir(): void {
-    if (!fs.existsSync(this.dataDir)) {
-      fs.mkdirSync(this.dataDir, { recursive: true });
-    }
+    ensureDir(this.dataDir);
   }
 
   private loadState(): void {
-    if (!fs.existsSync(this.dataFile)) return;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.dataFile, 'utf-8')) as PersistedState;
-      const connectors = Array.isArray(parsed.connectors) ? parsed.connectors : [];
-      this.connectors = new Map(connectors.map(connector => [connector.id, connector]));
-      this.activity = Array.isArray(parsed.activity) ? parsed.activity : [];
-      this.externalEvents = Array.isArray(parsed.externalEvents) ? parsed.externalEvents : [];
-      const macApps = Array.isArray(parsed.macApps) ? parsed.macApps : [];
-      this.macApps = new Map(macApps.map(app => [app.id, app]));
-      this.lastSnapshot = parsed.lastSnapshot;
-    } catch {
-      this.connectors = new Map();
-      this.activity = [];
-      this.externalEvents = [];
-      this.macApps = new Map();
-      this.lastSnapshot = undefined;
-    }
+    const parsed = readJsonFile<Partial<PersistedState>>(this.dataFile, {});
+    const connectors = Array.isArray(parsed.connectors) ? parsed.connectors : [];
+    this.connectors = new Map(connectors.map(connector => [connector.id, connector]));
+    this.activity = Array.isArray(parsed.activity) ? parsed.activity : [];
+    this.externalEvents = Array.isArray(parsed.externalEvents) ? parsed.externalEvents : [];
+    const macApps = Array.isArray(parsed.macApps) ? parsed.macApps : [];
+    this.macApps = new Map(macApps.map(app => [app.id, app]));
+    this.lastSnapshot = parsed.lastSnapshot;
   }
 
   private saveState(): void {
@@ -885,7 +874,7 @@ export class PersonalIntelligence {
       macApps: this.getMacApps(),
       lastSnapshot: this.lastSnapshot
     };
-    fs.writeFileSync(this.dataFile, JSON.stringify(persisted, null, 2));
+    writeJsonFile(this.dataFile, persisted);
   }
 
   private ensureDefaultConnectors(): void {

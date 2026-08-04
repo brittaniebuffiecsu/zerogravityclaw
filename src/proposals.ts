@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 import { join, dirname } from "path";
+import { readJsonArray, writeJsonFile } from "./utils/json-store.js";
 import { fileURLToPath } from "url";
 import { logActivity } from "./dashboard/activity-log.js";
 import { snapshotManager } from "./safety/snapshot.js";
@@ -36,18 +36,11 @@ class ProposalRegistry {
   }
 
   private load(): void {
-    if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
-    if (existsSync(PROPOSALS_FILE)) {
-      try {
-        this.proposals = JSON.parse(readFileSync(PROPOSALS_FILE, "utf-8"));
-      } catch {
-        this.proposals = [];
-      }
-    }
+    this.proposals = readJsonArray<PendingProposal>(PROPOSALS_FILE);
   }
 
   private save(): void {
-    writeFileSync(PROPOSALS_FILE, JSON.stringify(this.proposals, null, 2));
+    writeJsonFile(PROPOSALS_FILE, this.proposals);
   }
 
   public propose(proposal: Omit<PendingProposal, "id" | "createdAt" | "status">): PendingProposal {

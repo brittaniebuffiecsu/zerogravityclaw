@@ -2,8 +2,9 @@
 // ZeroClaw-inspired deny-by-default security with command allowlists,
 // workspace sandboxing, encrypted secrets, and skill auditing.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import { existsSync } from "fs";
 import { join, resolve, relative } from "path";
+import { readJsonFile, writeJsonFile } from "./utils/json-store.js";
 import crypto from "crypto";
 
 const DATA_DIR = join(process.cwd(), "data");
@@ -135,14 +136,9 @@ class SecurityManager {
   }
 
   private loadConfig(): SecurityConfig {
-    mkdirSync(DATA_DIR, { recursive: true });
     if (existsSync(SECURITY_FILE)) {
-      try {
-        const saved = JSON.parse(readFileSync(SECURITY_FILE, "utf-8"));
-        return this.enforceBaselinePolicy({ ...DEFAULT_CONFIG, ...saved });
-      } catch {
-        return this.enforceBaselinePolicy(DEFAULT_CONFIG);
-      }
+      const saved = readJsonFile<Partial<SecurityConfig>>(SECURITY_FILE, {});
+      return this.enforceBaselinePolicy({ ...DEFAULT_CONFIG, ...saved });
     }
     const baseline = this.enforceBaselinePolicy(DEFAULT_CONFIG);
     this.saveConfig(baseline);
@@ -150,7 +146,7 @@ class SecurityManager {
   }
 
   private saveConfig(config: SecurityConfig): void {
-    writeFileSync(SECURITY_FILE, JSON.stringify(config, null, 2), "utf-8");
+    writeJsonFile(SECURITY_FILE, config);
   }
 
   private enforceBaselinePolicy(config: SecurityConfig): SecurityConfig {
