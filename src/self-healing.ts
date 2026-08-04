@@ -7,6 +7,7 @@ import { config } from "./config.js";
 import { runEliteGuardAudit } from "./codebase-guardian.js";
 import { getRecentIncidents, recordIncident } from "./safety/incidents.js";
 import { councilOfMinds } from "./council-of-minds.js";
+import { errorMessage, logWarning } from "./errors.js";
 
 /**
  * 🛡️ Self-Healing Sentinel
@@ -183,11 +184,13 @@ export class SelfHealingSentinel {
 
     // 2. Check Gravity Hub
     try {
-      const { hubChannel } = await import("./channels/hub.js");
+      await import("./channels/hub.js");
       // If we are in 'personal' mode, we expect at least one hub connection 
       // but we don't treat 0 as a failure unless it was previously active.
       // This is a softer check.
-    } catch {}
+    } catch (error) {
+      logWarning("sentinel", `Gravity Hub check skipped: ${errorMessage(error)}`);
+    }
   }
 
   private async triggerRepair(type: string, detail: string): Promise<void> {
@@ -281,8 +284,8 @@ export class SelfHealingSentinel {
           await sendAdminNotification(
             `🛡️ **Sentinel Auto-Repair: Rate Limit Emergency**\n${detail}\n\nActions:\n1) Paused subagent swarms\n2) Activated free-model auto-fallback\n3) Triggered Coding Council remediation`,
           );
-        } catch {
-          // no-op
+        } catch (error) {
+          logWarning("sentinel", `Rate limit conservation actions partially failed: ${errorMessage(error)}`);
         }
         await this.runCouncilCollaboration("rate_limit_emergency", detail);
         break;
@@ -334,7 +337,8 @@ export class SelfHealingSentinel {
       const { stdout } = await execAsync("df -g / | tail -n 1");
       const parts = stdout.trim().split(/\s+/);
       return parseInt(parts[3] || "10", 10);
-    } catch {
+    } catch (error) {
+      logWarning("sentinel", `Could not read free disk space: ${errorMessage(error)}`);
       return -1;
     }
   }

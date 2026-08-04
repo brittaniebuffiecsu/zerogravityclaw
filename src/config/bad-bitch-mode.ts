@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { errorMessage, logError } from "../errors.js";
 
 export interface BadBitchModeSettings {
   enabled: boolean;
@@ -27,7 +28,11 @@ export function getBadBitchSettings(): BadBitchModeSettings {
   try {
     const raw = readFileSync(BAD_BITCH_CONFIG_FILE, "utf-8");
     return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch {
+  } catch (error) {
+    logError(
+      "bad-bitch-mode",
+      `Failed to read ${BAD_BITCH_CONFIG_FILE}: ${errorMessage(error)}. Using default settings.`,
+    );
     return DEFAULT_SETTINGS;
   }
 }

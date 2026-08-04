@@ -5,6 +5,7 @@ import { logActivity } from "../dashboard/activity-log.js";
 import { chat } from "../llm.js";
 import { vectorMemory } from "../vector-memory.js";
 import { loadIdentity } from "../identity.js";
+import { errorMessage, logError, logWarning } from "../errors.js";
 
 export async function runUserIntelligenceUpdate(): Promise<void> {
   console.log(`[User Intelligence] Initiating proactive signal scan...`);
@@ -31,8 +32,9 @@ export async function runUserIntelligenceUpdate(): Promise<void> {
 
     logActivity("system", "internal", "Proactive habit learning cycle completed. Updated user profile with new insights.");
 
-  } catch (err) {
-    console.error("[User Intelligence] Learning cycle failed:", err);
+  } catch (error) {
+    logError("user-intelligence", `Learning cycle failed: ${errorMessage(error)}`);
+    logActivity("error", "internal", `Proactive habit learning cycle failed: ${errorMessage(error)}`);
   }
 }
 
@@ -52,7 +54,9 @@ async function locateChromeProfiles(): Promise<string[]> {
           found.push(d.trim());
         }
       }
-    } catch {}
+    } catch (error) {
+      logWarning("user-intelligence", `Could not list Chrome profiles in ${base}: ${errorMessage(error)}`);
+    }
   }
   return found;
 }
@@ -72,7 +76,9 @@ async function extractSignalsFromProfile(profilePath: string): Promise<string[]>
       };
       findUrls(data.roots.bookmark_bar);
       findUrls(data.roots.other);
-    } catch {}
+    } catch (error) {
+      logWarning("user-intelligence", `Could not read bookmarks at ${bookmarkPath}: ${errorMessage(error)}`);
+    }
   }
 
   // 2. History (SQLite) - Simple query for most visited or recent
@@ -84,10 +90,15 @@ async function extractSignalsFromProfile(profilePath: string): Promise<string[]>
       const query = `SELECT title || ' (' || url || ')' FROM urls ORDER BY last_visit_time DESC LIMIT 50;`;
       const output = execSync(`sqlite3 "${tempPath}" "${query}"`, { encoding: "utf-8" });
       signals.push(...output.split("\n").filter(l => l.trim() !== ""));
-    } catch (err) {
-      // History might be locked/busy
+    } catch (error) {
+      // History is commonly locked while Chrome is running.
+      logWarning("user-intelligence", `Could not read history at ${historyPath}: ${errorMessage(error)}`);
     } finally {
-      try { execSync(`rm "${tempPath}"`); } catch {}
+      try {
+        execSync(`rm "${tempPath}"`);
+      } catch (error) {
+        logWarning("user-intelligence", `Could not remove temp copy ${tempPath}: ${errorMessage(error)}`);
+      }
     }
   }
 
@@ -121,7 +132,8 @@ async function synthesizeUserInterests(signals: string[]): Promise<{ interests: 
     const raw = response.choices[0]?.message?.content || "";
     const clean = raw.substring(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
     return JSON.parse(clean);
-  } catch {
+  } catch (error) {
+    logWarning("user-intelligence", `Could not parse synthesis response: ${errorMessage(error)}`);
     return { interests: [], needs: [], summary: "Quiet browsing period observe." };
   }
 }

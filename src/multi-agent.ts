@@ -14,6 +14,7 @@ import {
 import { logActivity } from "./dashboard/activity-log.js";
 import { getSettings } from "./dashboard/settings.js";
 import { addMemory } from "./memory.js";
+import { errorMessage, logWarning } from "./errors.js";
 import {
   buildEliteRolePrompt,
   findEliteAgentMemberByRole,
@@ -1511,7 +1512,7 @@ ${eliteRolePrompt ? `\n\n## Elite Persona Playbook\n${eliteRolePrompt}` : ""}`;
     `Elite worker "${role}" handled "${subtask.title}" using model "${model}". ` +
       `Output summary: ${output.slice(0, 220).replace(/\s+/g, " ")}`,
     "solutions",
-  ).catch(() => {});
+  ).catch((error) => logWarning("multi-agent", `Failed to store worker memory: ${errorMessage(error)}`));
 
   logActivity("system", "internal", `Worker ${subtask.id} complete: ${subtask.title} (${output.length} chars, model: ${model})`);
 

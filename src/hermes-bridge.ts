@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { EventEmitter } from 'events';
+import { errorMessage, logError } from './errors.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,8 +29,9 @@ export class HermesBridge extends EventEmitter {
         const venvPython = path.join(this.hermesDir, '.venv', 'bin', 'python');
         
         if (!fs.existsSync(venvPython)) {
-            console.error("Hermes Core virtual environment not found. Please run scripts/setup-hermes-core.sh first.");
-            return;
+            throw new Error(
+                `Hermes Core virtual environment not found at ${venvPython}. Please run scripts/setup-hermes-core.sh first.`,
+            );
         }
 
         console.log("Starting Hermes Core Microservice...");
@@ -60,7 +62,7 @@ export class HermesBridge extends EventEmitter {
                         this.emit('notification', msg.params);
                     }
                 } catch (e) {
-                    console.error("Failed to parse Hermes output:", line);
+                    logError('hermes-bridge', `Failed to parse Hermes output (${errorMessage(e)}): ${line}`);
                 }
             }
         });
@@ -69,11 +71,26 @@ export class HermesBridge extends EventEmitter {
             console.log(`[Hermes Log]: ${data.toString().trim()}`);
         });
 
+        this.process.on('error', (error) => {
+            logError('hermes-bridge', error);
+            this.process = null;
+            this.rejectPending(new Error(`Hermes Core process error: ${errorMessage(error)}`));
+            this.emit('process-error', error);
+        });
+
         this.process.on('close', (code) => {
             console.log(`Hermes Core exited with code ${code}`);
             this.process = null;
+            this.rejectPending(new Error(`Hermes Core exited with code ${code} before responding`));
             this.emit('close', code);
         });
+    }
+
+    private rejectPending(error: Error): void {
+        for (const [id, pending] of this.pendingRequests) {
+            this.pendingRequests.delete(id);
+            pending.reject(error);
+        }
     }
 
     public async callTool(name: string, args: Record<string, any>): Promise<any> {
@@ -84,7 +101,7 @@ export class HermesBridge extends EventEmitter {
         return new Promise((resolve, reject) => {
             const id = this.rpcId++;
             this.pendingRequests.set(id, { resolve, reject });
-            
+
             const rpcCall = {
                 jsonrpc: "2.0",
                 id,
@@ -94,8 +111,12 @@ export class HermesBridge extends EventEmitter {
                     arguments: args
                 }
             };
-            
-            this.process!.stdin!.write(JSON.stringify(rpcCall) + "\n");
+
+            this.process!.stdin!.write(JSON.stringify(rpcCall) + "\n", (error) => {
+                if (!error) return;
+                this.pendingRequests.delete(id);
+                reject(new Error(`Failed to send "${name}" to Hermes Core: ${errorMessage(error)}`));
+            });
         });
     }
 
@@ -105,6 +126,7 @@ export class HermesBridge extends EventEmitter {
             this.process.kill('SIGTERM');
             this.process = null;
         }
+        this.rejectPending(new Error("Hermes Core was stopped before responding"));
     }
 }
 

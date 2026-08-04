@@ -1,6 +1,7 @@
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
 import { chat } from "../llm.js";
 import { logActivity } from "../dashboard/activity-log.js";
+import { errorMessage, logError } from "../errors.js";
 
 /**
  * ZGC Email Triage & Critical Alert System
@@ -53,7 +54,8 @@ export async function bossBrief(args: { maxCount?: number }): Promise<string> {
     logActivity("system", "internal", "Inbox triage completed. Flagged time-sensitive items.");
     return report;
 
-  } catch (err) {
-    return "Inbox triage currently offline. I'll keep checking for you, bestie!";
+  } catch (error) {
+    logError("email-triage", error);
+    return `Inbox triage currently offline (${errorMessage(error)}). I'll keep checking for you, bestie!`;
   }
 }

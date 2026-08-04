@@ -8,6 +8,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
 import { getSettings } from "./dashboard/settings.js";
 import { getTopFreeModelsByType } from "./content-model-catalog.js";
+import { errorMessage, logError } from "./errors.js";
+import { quarantineCorruptFile } from "./data-store.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const PROVIDERS_FILE = join(DATA_DIR, "providers.json");
@@ -405,8 +407,10 @@ class ProviderRegistry {
             this.providers.push(saved_prov);
           }
         }
-      } catch {
-        // Ignore corrupt file
+      } catch (error) {
+        logError("providers", `Failed to load ${PROVIDERS_FILE}: ${errorMessage(error)}`);
+        quarantineCorruptFile("providers", PROVIDERS_FILE);
+        this.providers = [...BUILTIN_PROVIDERS];
       }
     }
     if (this.syncCatalogChatModels() || this.sanitizeProviderModels()) {

@@ -4,6 +4,8 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "fs";
 import { join } from "path";
+import { errorMessage, logError } from "./errors.js";
+import { quarantineCorruptFile } from "./data-store.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const SKILLS_FILE = join(DATA_DIR, "skills.json");
@@ -574,8 +576,10 @@ class SkillsRegistry {
             this.skills.push(savedSkill);
           }
         }
-      } catch {
-        // Ignore corrupt file
+      } catch (error) {
+        logError("skills", `Failed to load ${SKILLS_FILE}: ${errorMessage(error)}`);
+        quarantineCorruptFile("skills", SKILLS_FILE);
+        this.skills = [...MODEL_SKILLS, ...COMMUNITY_SKILLS];
       }
     }
 

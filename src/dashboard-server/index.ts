@@ -13,6 +13,7 @@ import { hubChannel } from '../channels/hub.js';
 import { commsHub } from '../comms/hub.js';
 import { hermesBridge } from '../hermes-bridge.js';
 import { runFullOptimization } from '../mac-optimizer.js';
+import { errorMessage, logError, logWarning } from '../errors.js';
 
 const DEFAULT_PORT = Number(process.env.PORT) || 3333;
 const DEFAULT_BASE_URL = process.env.DASHBOARD_PUBLIC_URL || `http://localhost:${DEFAULT_PORT}`;
@@ -82,7 +83,9 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
     try {
       const installedApps = await macIntegration.getInstalledApps();
       personalHub.updateInstalledApps(installedApps);
-    } catch {}
+    } catch (error) {
+      logWarning('dashboard-server', `Could not refresh installed apps: ${errorMessage(error)}`);
+    }
     const snapshot = await personalHub.sync(
       {
         tasks: taskManager.getAllTasks(),
@@ -790,17 +793,24 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
               });
               
               // Also notify the unified Hub for multi-channel sync
-              hubChannel.handleIncoming(ws, asString(payload.message)).catch(() => {});
-            } catch (error) { 
-              console.warn('⚠️ Kimi chat router failed. Falling back to legacy Tiffanie agent...');
-              const { runAgent } = await import('../agent.js');
-              const legacyFallback = await runAgent(asString(payload.message));
-              personalHub.recordAgentMessage(legacyFallback);
-              send('agent_message', {
-                agent_id: 'legacy-fallback',
-                agent_name: 'Tiffanie (Fallback)',
-                message: legacyFallback
-              });
+              hubChannel.handleIncoming(ws, asString(payload.message)).catch((error) =>
+                logWarning('dashboard-server', `Hub sync failed: ${errorMessage(error)}`),
+              );
+            } catch (error) {
+              logWarning('dashboard-server', `Kimi chat router failed, falling back to legacy agent: ${errorMessage(error)}`);
+              try {
+                const { runAgent } = await import('../agent.js');
+                const legacyFallback = await runAgent(asString(payload.message));
+                personalHub.recordAgentMessage(legacyFallback);
+                send('agent_message', {
+                  agent_id: 'legacy-fallback',
+                  agent_name: 'Tiffanie (Fallback)',
+                  message: legacyFallback
+                });
+              } catch (fallbackError) {
+                logError('dashboard-server', `Legacy agent fallback failed: ${errorMessage(fallbackError)}`);
+                send('error', `Chat failed: ${errorMessage(fallbackError)}`);
+              }
             }
             break;
           default:
@@ -808,8 +818,8 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
             break;
         }
       } catch (error) {
-        console.error('WebSocket error:', error);
-        send('error', 'Invalid message format');
+        logError('dashboard-server', `WebSocket message handling failed: ${errorMessage(error)}`);
+        send('error', `Request failed: ${errorMessage(error)}`);
       }
     });
   
