@@ -1,8 +1,8 @@
 // ── Activity Log ─────────────────────────────────────────────────
 // Tracks all bot interactions for the dashboard activity feed.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 import { join, dirname } from "path";
+import { readJsonArray, writeJsonFile } from "../utils/json-store.js";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -23,20 +23,12 @@ let activities: ActivityEntry[] = [];
 
 /** Load activity log from disk */
 export function loadActivityLog(): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  if (existsSync(LOG_FILE)) {
-    try {
-      activities = JSON.parse(readFileSync(LOG_FILE, "utf-8"));
-    } catch {
-      activities = [];
-    }
-  }
+  activities = readJsonArray<ActivityEntry>(LOG_FILE);
 }
 
 /** Save activity log to disk */
 function saveActivityLog(): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(LOG_FILE, JSON.stringify(activities, null, 2));
+  writeJsonFile(LOG_FILE, activities);
 }
 
 /** Log a new activity entry */

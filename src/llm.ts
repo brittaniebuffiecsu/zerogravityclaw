@@ -488,6 +488,106 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
       updateSystemStatus({ model: modelToUse });
     }
 
+    type OpenAiAttemptOutcome =
+      | { status: "completed"; response: ChatCompletion }
+      | { status: "unhandled"; error: unknown };
+
+    /**
+     * Shared request path for OpenAI-compatible providers (registry-resolved and
+     * dynamically routed): issues the completion, records telemetry and applies
+     * the tool-formatting / next-best-model retries. Returns the unhandled error
+     * so the caller can decide whether to fall through or rethrow.
+     */
+    const attemptOpenAiCompatibleChat = async (attempt: {
+      client: NonNullable<ReturnType<typeof getOpenAIClient>>;
+      model: string;
+      providerId: string;
+      providerLabel: string;
+      supportsTools: boolean;
+      modelRetryDelayMs: number;
+    }): Promise<OpenAiAttemptOutcome> => {
+      try {
+        const response = await attempt.client.chat.completions.create({
+          model: attempt.model,
+          max_tokens: options.maxTokens ?? 4096,
+          messages: messages as any,
+          tools:
+            attempt.supportsTools && options.tools && options.tools.length > 0
+              ? (options.tools as any)
+              : undefined,
+        });
+
+        const usage = extractUsageMetrics(response, messages);
+        recordSuccess(modelToUse, {
+          latencyMs: Date.now() - requestStart,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        });
+
+        return { status: "completed", response: response as unknown as ChatCompletion };
+      } catch (err: any) {
+        const status = normalizeStatus(err);
+        const failureDetails = { error: err?.message, status, providerId: attempt.providerId };
+        recordFailure(modelToUse, {
+          status,
+          error: err?.message,
+          retryAfterMs: getRetryAfterMs(err, 2500),
+          latencyMs: Date.now() - requestStart,
+          inputTokens: estimatedTokens,
+        });
+
+        const retryCount = options._retryCount || 0;
+        if (isToolUseFormattingError(err) && options.tools && options.tools.length > 0 && retryCount < 2) {
+          reportRuntimeStatus({
+            state: "experiencing_issues",
+            severity: "warn",
+            source: "model-router",
+            message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
+            details: { ...failureDetails, retryCount: retryCount + 1 },
+          });
+
+          return {
+            status: "completed",
+            response: await retryWithDelay(
+              { ...options, tools: undefined, _retryCount: retryCount + 1 },
+              getRetryAfterMs(err, 1200),
+            ),
+          };
+        }
+
+        if (isRetriableError(err) && retryCount < 2) {
+          const nextModel = getNextBestModel(modelToUse, {
+            inputText: lastUserText,
+            estimatedTokens,
+            queueDepth: inFlightChatRequests,
+            toolsCount: options.tools?.length || 0,
+            leanMode: isLean,
+            maxTokens: options.maxTokens ?? 4096,
+          });
+
+          if (nextModel !== modelToUse) {
+            reportRuntimeStatus({
+              state: "experiencing_issues",
+              severity: "warn",
+              source: "model-router",
+              message: `Model ${modelToUse} failed on ${attempt.providerLabel}. Retrying with ${nextModel}.`,
+              details: { ...failureDetails, retryCount: retryCount + 1 },
+            });
+
+            return {
+              status: "completed",
+              response: await retryWithDelay(
+                { ...options, model: nextModel, _retryCount: retryCount + 1 },
+                getRetryAfterMs(err, attempt.modelRetryDelayMs),
+              ),
+            };
+          }
+        }
+
+        return { status: "unhandled", error: err };
+      }
+    };
+
     let matchingProvider: { url: string; key: string } | null = null;
     let prefixKey = "";
 
@@ -517,76 +617,15 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
 
       const client = getOpenAIClient(provider.id, provider.apiUrl, providerApiKey, extraHeaders);
       if (client) {
-        try {
-          const response = await client.chat.completions.create({
-            model: registryMatch.model,
-            max_tokens: options.maxTokens ?? 4096,
-            messages: messages as any,
-            tools:
-              provider.supportsTools && options.tools && options.tools.length > 0
-                ? (options.tools as any)
-                : undefined,
-          });
-
-          const usage = extractUsageMetrics(response, messages);
-          recordSuccess(modelToUse, {
-            latencyMs: Date.now() - requestStart,
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens,
-          });
-
-          return response as unknown as ChatCompletion;
-        } catch (providerErr: any) {
-          const status = normalizeStatus(providerErr);
-          recordFailure(modelToUse, {
-            status,
-            error: providerErr?.message,
-            retryAfterMs: getRetryAfterMs(providerErr, 2500),
-            latencyMs: Date.now() - requestStart,
-            inputTokens: estimatedTokens,
-          });
-
-          const retryCount = options._retryCount || 0;
-          if (isToolUseFormattingError(providerErr) && options.tools && options.tools.length > 0 && retryCount < 2) {
-            reportRuntimeStatus({
-              state: "experiencing_issues",
-              severity: "warn",
-              source: "model-router",
-              message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
-              details: { error: providerErr?.message, status, retryCount: retryCount + 1, providerId: provider.id },
-            });
-            return retryWithDelay(
-              { ...options, tools: undefined, _retryCount: retryCount + 1 },
-              getRetryAfterMs(providerErr, 1200),
-            );
-          }
-
-          if (isRetriableError(providerErr) && retryCount < 2) {
-            const nextModel = getNextBestModel(modelToUse, {
-              inputText: lastUserText,
-              estimatedTokens,
-              queueDepth: inFlightChatRequests,
-              toolsCount: options.tools?.length || 0,
-              leanMode: isLean,
-              maxTokens: options.maxTokens ?? 4096,
-            });
-
-            if (nextModel !== modelToUse) {
-              reportRuntimeStatus({
-                state: "experiencing_issues",
-                severity: "warn",
-                source: "model-router",
-                message: `Model ${modelToUse} failed on ${provider.name}. Retrying with ${nextModel}.`,
-                details: { error: providerErr?.message, status, retryCount: retryCount + 1, providerId: provider.id },
-              });
-
-              return retryWithDelay(
-                { ...options, model: nextModel, _retryCount: retryCount + 1 },
-                getRetryAfterMs(providerErr, 1500),
-              );
-            }
-          }
-        }
+        const outcome = await attemptOpenAiCompatibleChat({
+          client,
+          model: registryMatch.model,
+          providerId: provider.id,
+          providerLabel: provider.name,
+          supportsTools: Boolean(provider.supportsTools),
+          modelRetryDelayMs: 1500,
+        });
+        if (outcome.status === "completed") return outcome.response;
       }
     }
 
@@ -641,79 +680,16 @@ export async function chat(options: ChatOptions): Promise<ChatCompletion> {
 
       const supportsDynamicTools = !url.includes("router.huggingface.co");
 
-      try {
-        const response = await client.chat.completions.create({
-          model: finalModelString,
-          max_tokens: options.maxTokens ?? 4096,
-          messages: messages as any,
-          tools:
-            supportsDynamicTools && options.tools && options.tools.length > 0
-              ? (options.tools as any)
-              : undefined,
-        });
-
-        const usage = extractUsageMetrics(response, messages);
-        recordSuccess(modelToUse, {
-          latencyMs: Date.now() - requestStart,
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-        });
-
-        return response as unknown as ChatCompletion;
-      } catch (err: any) {
-        const status = normalizeStatus(err);
-        recordFailure(modelToUse, {
-          status,
-          error: err?.message,
-          retryAfterMs: getRetryAfterMs(err, 2500),
-          latencyMs: Date.now() - requestStart,
-          inputTokens: estimatedTokens,
-        });
-
-        const retryCount = options._retryCount || 0;
-        if (isToolUseFormattingError(err) && options.tools && options.tools.length > 0 && retryCount < 2) {
-          reportRuntimeStatus({
-            state: "experiencing_issues",
-            severity: "warn",
-            source: "model-router",
-            message: `Tool call formatting failed for ${modelToUse}. Retrying without tools.`,
-            details: { status, retryCount: retryCount + 1, error: err?.message },
-          });
-
-          return retryWithDelay(
-            { ...options, tools: undefined, _retryCount: retryCount + 1 },
-            getRetryAfterMs(err, 1200),
-          );
-        }
-
-        if (isRetriableError(err) && retryCount < 2) {
-          const nextModel = getNextBestModel(modelToUse, {
-            inputText: lastUserText,
-            estimatedTokens,
-            queueDepth: inFlightChatRequests,
-            toolsCount: options.tools?.length || 0,
-            leanMode: isLean,
-            maxTokens: options.maxTokens ?? 4096,
-          });
-
-          if (nextModel !== modelToUse) {
-            reportRuntimeStatus({
-              state: "experiencing_issues",
-              severity: "warn",
-              source: "model-router",
-              message: `Model ${modelToUse} hit limits/error. Retrying with ${nextModel}.`,
-              details: { status, retryCount: retryCount + 1, error: err?.message },
-            });
-
-            return retryWithDelay(
-              { ...options, model: nextModel, _retryCount: retryCount + 1 },
-              getRetryAfterMs(err, 1800),
-            );
-          }
-        }
-
-        throw err;
-      }
+      const outcome = await attemptOpenAiCompatibleChat({
+        client,
+        model: finalModelString,
+        providerId: "dynamic",
+        providerLabel: url,
+        supportsTools: supportsDynamicTools,
+        modelRetryDelayMs: 1800,
+      });
+      if (outcome.status === "completed") return outcome.response;
+      throw outcome.error;
     }
 
     // ── Native Groq ──────────────────────────────────────────────

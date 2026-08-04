@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from "fs";
 import { join, basename, dirname } from "path";
+import { readJsonArray, writeJsonFile } from "../utils/json-store.js";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -25,17 +26,11 @@ class SnapshotManager {
 
   private init(): void {
     if (!existsSync(SNAPSHOT_DIR)) mkdirSync(SNAPSHOT_DIR, { recursive: true });
-    if (existsSync(MANIFEST_FILE)) {
-      try {
-        this.snapshots = JSON.parse(readFileSync(MANIFEST_FILE, "utf-8"));
-      } catch {
-        this.snapshots = [];
-      }
-    }
+    this.snapshots = readJsonArray<Snapshot>(MANIFEST_FILE);
   }
 
   private save(): void {
-    writeFileSync(MANIFEST_FILE, JSON.stringify(this.snapshots, null, 2));
+    writeJsonFile(MANIFEST_FILE, this.snapshots);
   }
 
   /**

@@ -1,6 +1,7 @@
 import { execSync } from "child_process";
-import { existsSync, readFileSync, copyFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, copyFileSync } from "fs";
 import { join } from "path";
+import { writeJsonFile } from "../utils/json-store.js";
 import { logActivity } from "../dashboard/activity-log.js";
 import { chat } from "../llm.js";
 import { vectorMemory } from "../vector-memory.js";
@@ -148,5 +149,5 @@ async function persistIntelligence(data: { interests: string[], needs: string[],
   (identity as any).lastIntelligenceUpdate = new Date().toISOString();
 
   const IDENTITY_FILE = join(process.cwd(), "data", "identity.json");
-  writeFileSync(IDENTITY_FILE, JSON.stringify(identity, null, 2), "utf-8");
+  writeJsonFile(IDENTITY_FILE, identity);
 }

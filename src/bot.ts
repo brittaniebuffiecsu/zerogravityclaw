@@ -12,6 +12,7 @@ import { logActivity } from "./dashboard/activity-log.js";
 import { logConversation } from "./memory.js";
 import { reportRuntimeStatus } from "./dashboard/server.js";
 import { parseMediaMarkers, isUrl, validateSource } from "./media-parser.js";
+import { splitMessage } from "./utils/text.js";
 import { security } from "./security.js";
 import { createReadStream } from "fs";
 import { getPrimaryAgentDisplayName } from "./identity.js";
@@ -309,27 +310,3 @@ async function sendTextResponse(ctx: any, text: string) {
   }
 }
 
-function splitMessage(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-
-  while (remaining.length > 0) {
-    if (remaining.length <= maxLength) {
-      chunks.push(remaining);
-      break;
-    }
-
-    let splitIndex = remaining.lastIndexOf("\n", maxLength);
-    if (splitIndex === -1 || splitIndex < maxLength / 2) {
-      splitIndex = remaining.lastIndexOf(" ", maxLength);
-    }
-    if (splitIndex === -1 || splitIndex < maxLength / 2) {
-      splitIndex = maxLength;
-    }
-
-    chunks.push(remaining.slice(0, splitIndex));
-    remaining = remaining.slice(splitIndex).trimStart();
-  }
-
-  return chunks;
-}

@@ -3,8 +3,9 @@
 // motivations, and capabilities — far richer than plain soul.md.
 // Supports both AIEOS JSON and classic soul.md formats.
 
-import { readFileSync, existsSync, writeFileSync, mkdirSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { readJsonFile, writeJsonFile } from "./utils/json-store.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const IDENTITY_FILE = join(DATA_DIR, "identity.json");
@@ -148,23 +149,20 @@ function migrateLegacyMainAgentName(payload: AieosPayload): { payload: AieosPayl
  * Load the AIEOS identity (or create default).
  */
 export function loadIdentity(): AieosPayload {
-  mkdirSync(DATA_DIR, { recursive: true });
-
   if (existsSync(IDENTITY_FILE)) {
-    try {
-      const parsed = JSON.parse(readFileSync(IDENTITY_FILE, "utf-8")) as AieosPayload;
+    const parsed = readJsonFile<AieosPayload | null>(IDENTITY_FILE, null);
+    if (parsed) {
       const { payload, changed } = migrateLegacyMainAgentName(parsed);
       if (changed) {
-        writeFileSync(IDENTITY_FILE, JSON.stringify(payload, null, 2), "utf-8");
+        writeJsonFile(IDENTITY_FILE, payload);
       }
       return payload;
-    } catch {
-      console.warn("  ⚠️ Failed to parse identity.json, using default");
     }
+    console.warn("  ⚠️ Failed to parse identity.json, using default");
   }
 
   // Create default identity
-  writeFileSync(IDENTITY_FILE, JSON.stringify(DEFAULT_IDENTITY, null, 2), "utf-8");
+  writeJsonFile(IDENTITY_FILE, DEFAULT_IDENTITY);
   return DEFAULT_IDENTITY;
 }
 

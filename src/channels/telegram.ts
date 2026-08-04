@@ -5,6 +5,7 @@ import { transcribeVoice, synthesizeSpeech } from "../speech.js";
 import { getSettings } from "../dashboard/settings.js";
 import { InputFile } from "grammy";
 import type { BaseChannel, OutboundMessage } from "../comms/types.js";
+import { splitMessage, stripMarkdownForSpeech } from "../utils/text.js";
 
 export class TelegramChannel implements BaseChannel {
   public id = "default-telegram";
@@ -64,7 +65,7 @@ export class TelegramChannel implements BaseChannel {
           await bot.api.sendMessage(Number(chatId), outbound.content);
         });
       } else {
-        const chunks = this.splitMessage(outbound.content, 4096);
+        const chunks = splitMessage(outbound.content, 4096);
         for (const chunk of chunks) {
           await bot.api.sendMessage(Number(chatId), chunk, {
             parse_mode: "Markdown",
@@ -77,7 +78,7 @@ export class TelegramChannel implements BaseChannel {
       // Optional: Voice follow-up if enabled
       const settings = getSettings();
       if (settings.personality?.voice?.enabled) {
-        const spokenText = outbound.content.replace(/\[[A-Z]+:[^\]]+\]/g, "").replace(/\*\*/g, "").replace(/\*/g, "");
+        const spokenText = stripMarkdownForSpeech(outbound.content);
         const voiceBuffer = await synthesizeSpeech(spokenText);
         await bot.api.sendVoice(Number(chatId), new InputFile(voiceBuffer, "response.mp3"));
       }
@@ -89,30 +90,6 @@ export class TelegramChannel implements BaseChannel {
     }
   }
 
-  private splitMessage(text: string, maxLength: number): string[] {
-    const chunks: string[] = [];
-    let remaining = text;
-
-    while (remaining.length > 0) {
-      if (remaining.length <= maxLength) {
-        chunks.push(remaining);
-        break;
-      }
-
-      let splitIndex = remaining.lastIndexOf("\n", maxLength);
-      if (splitIndex === -1 || splitIndex < maxLength / 2) {
-        splitIndex = remaining.lastIndexOf(" ", maxLength);
-      }
-      if (splitIndex === -1 || splitIndex < maxLength / 2) {
-        splitIndex = maxLength;
-      }
-
-      chunks.push(remaining.slice(0, splitIndex).trim());
-      remaining = remaining.slice(splitIndex).trimStart();
-    }
-
-    return chunks;
-  }
 
   public async stop(): Promise<void> {
     await bot.stop();

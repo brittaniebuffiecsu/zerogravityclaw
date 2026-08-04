@@ -2,8 +2,8 @@
 // Agent Zero SKILL.md-inspired skills system.
 // Skills are structured capabilities that can be assigned per model/agent.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "fs";
 import { join } from "path";
+import { readJsonArray, writeJsonFile } from "./utils/json-store.js";
 
 const DATA_DIR = join(process.cwd(), "data");
 const SKILLS_FILE = join(DATA_DIR, "skills.json");
@@ -563,19 +563,12 @@ class SkillsRegistry {
     this.skills = [...MODEL_SKILLS, ...COMMUNITY_SKILLS];
 
     // Merge saved state (preserving user enable/disable choices)
-    if (existsSync(SKILLS_FILE)) {
-      try {
-        const saved: Skill[] = JSON.parse(readFileSync(SKILLS_FILE, "utf-8"));
-        for (const savedSkill of saved) {
-          const existing = this.skills.find((s) => s.id === savedSkill.id);
-          if (existing) {
-            existing.enabled = savedSkill.enabled;
-          } else if (savedSkill.category === "custom") {
-            this.skills.push(savedSkill);
-          }
-        }
-      } catch {
-        // Ignore corrupt file
+    for (const savedSkill of readJsonArray<Skill>(SKILLS_FILE)) {
+      const existing = this.skills.find((s) => s.id === savedSkill.id);
+      if (existing) {
+        existing.enabled = savedSkill.enabled;
+      } else if (savedSkill.category === "custom") {
+        this.skills.push(savedSkill);
       }
     }
 
@@ -583,8 +576,7 @@ class SkillsRegistry {
   }
 
   private save(): void {
-    mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(SKILLS_FILE, JSON.stringify(this.skills, null, 2), "utf-8");
+    writeJsonFile(SKILLS_FILE, this.skills);
   }
 
   /** Get all skills */

@@ -3,8 +3,9 @@
 // base updated on AI, tech, business, productivity, market trends,
 // mental health tech, viral content, and user-specific intel.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } from "fs";
+import { appendFileSync, mkdirSync } from "fs";
 import { join } from "path";
+import { readJsonArray, writeJsonFile } from "./utils/json-store.js";
 
 const INTEL_DIR = join(process.cwd(), "data", "intelligence");
 
@@ -183,25 +184,13 @@ class IntelligenceDB {
     if (this.entries.has(categoryId)) return this.entries.get(categoryId)!;
 
     this.ensureDir();
-    const fp = this.getFilePath(categoryId);
-    if (existsSync(fp)) {
-      try {
-        const data: IntelEntry[] = JSON.parse(readFileSync(fp, "utf-8"));
-        this.entries.set(categoryId, data);
-        return data;
-      } catch {
-        this.entries.set(categoryId, []);
-        return [];
-      }
-    }
-    this.entries.set(categoryId, []);
-    return [];
+    const data = readJsonArray<IntelEntry>(this.getFilePath(categoryId));
+    this.entries.set(categoryId, data);
+    return data;
   }
 
   private saveCategory(categoryId: string): void {
-    this.ensureDir();
-    const data = this.entries.get(categoryId) || [];
-    writeFileSync(this.getFilePath(categoryId), JSON.stringify(data, null, 2), "utf-8");
+    writeJsonFile(this.getFilePath(categoryId), this.entries.get(categoryId) || []);
   }
 
   /** Add an intelligence entry */

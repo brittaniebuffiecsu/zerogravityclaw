@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import { exec } from 'child_process';
@@ -235,22 +235,16 @@ export function setupKimiDashboard(app: express.Express, server: import('http').
   app.get('/api/money/stats', (req, res) => res.json(moneyMaker.getStats()));
   app.get('/api/money/opportunities', (req, res) => res.json(moneyMaker.getOpportunities()));
   app.get('/api/voices', (req, res) => res.json(voice.getVoices()));
-  app.get('/api/personal/hub', async (req, res) => {
+  const respondWithPersonalHubSnapshot = async (req: Request, res: Response): Promise<void> => {
     try {
       const snapshot = await syncPersonalHub(resolveBaseUrl(req));
       res.json(snapshot);
     } catch (error) {
       res.status(500).json({ error: (error as Error).message });
     }
-  });
-  app.post('/api/personal/sync', async (req, res) => {
-    try {
-      const snapshot = await syncPersonalHub(resolveBaseUrl(req));
-      res.json(snapshot);
-    } catch (error) {
-      res.status(500).json({ error: (error as Error).message });
-    }
-  });
+  };
+  app.get('/api/personal/hub', respondWithPersonalHubSnapshot);
+  app.post('/api/personal/sync', respondWithPersonalHubSnapshot);
   app.get('/api/personal/connectors', (req, res) => res.json(personalHub.getConnectors()));
   app.get('/api/personal/inbox-suite', (_req, res) => {
     res.json(inboxSuite.getSnapshot());
