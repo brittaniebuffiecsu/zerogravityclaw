@@ -1,6 +1,6 @@
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import cors from 'cors';
+import { corsPolicy, getAllowedOrigins, isAuthorizedRequest } from '../dashboard/access-control.js';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import {
@@ -43,9 +43,17 @@ function escapeAppleScript(value: string): string {
 }
 
 export function setupKimiDashboard(app: express.Express, server: import('http').Server) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: ({ req, origin }: { req: import('http').IncomingMessage; origin: string }) => {
+      if (!isAuthorizedRequest(req)) return false;
+      const allowed = getAllowedOrigins();
+      return !origin || allowed.length === 0 || allowed.includes(origin);
+    },
+  });
 
-  app.use(cors());
+  app.use(corsPolicy);
   app.use(express.json());
 
   const memory = new MemoryManager();
