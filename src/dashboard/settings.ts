@@ -327,6 +327,22 @@ function saveSettings(): void {
   writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
+/** Placeholder sent to clients instead of a stored credential. */
+export const MASKED_SECRET = "••••••••";
+
+/** Drops masked placeholders so a UI round-trip cannot overwrite real keys. */
+function mergeApiKeys(
+  current: Settings["apiKeys"],
+  incoming: Partial<Settings["apiKeys"]> = {},
+): Settings["apiKeys"] {
+  const merged = { ...current };
+  for (const [name, value] of Object.entries(incoming)) {
+    if (value === MASKED_SECRET) continue;
+    (merged as Record<string, string>)[name] = String(value ?? "");
+  }
+  return merged;
+}
+
 /** Get all settings */
 export function getSettings(): Settings {
   return settings;
@@ -350,7 +366,7 @@ export function updateSettings(partial: Partial<Settings>): Settings {
     workspace: { ...settings.workspace, ...(partial.workspace || {}) },
     orchestration: { ...settings.orchestration, ...(partial.orchestration || {}) },
     subscription: { ...settings.subscription, ...(partial.subscription || {}) },
-    apiKeys: { ...settings.apiKeys, ...(partial.apiKeys || {}) },
+    apiKeys: mergeApiKeys(settings.apiKeys, partial.apiKeys),
   };
   saveSettings();
   return settings;

@@ -2,6 +2,20 @@ import twilio from "twilio";
 import type { BaseChannel, OutboundMessage } from "../comms/types.js";
 import { commsHub } from "../comms/hub.js";
 
+/**
+ * Validates that an inbound webhook was actually signed by Twilio. Without a
+ * configured auth token the webhook cannot be trusted at all, so it is rejected.
+ */
+export function verifyTwilioSignature(
+  signature: string,
+  url: string,
+  params: Record<string, unknown>,
+): boolean {
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  if (!authToken || !signature) return false;
+  return twilio.validateRequest(authToken, signature, url, (params || {}) as Record<string, string>);
+}
+
 export class WhatsAppChannel implements BaseChannel {
   public id = "default-whatsapp";
   public type = "whatsapp" as const;

@@ -12,6 +12,21 @@ npm run app:one-click
 - save URL to `tunnel.txt`
 - copy URL to clipboard automatically
 
+## Remote access token (required for tunnels)
+
+The dashboard controls terminals, macros and stored provider keys, so it only
+serves requests that come straight from the host machine. To use the tunnel URL
+set a token first:
+
+```bash
+export GRAVITY_DASHBOARD_TOKEN="$(openssl rand -hex 24)"
+npm run app:one-click
+```
+
+Then open `https://<your-tunnel>.trycloudflare.com/?token=<token>` once — the
+token is stored in a session cookie. API clients can instead send
+`Authorization: Bearer <token>` or `x-gravity-token: <token>`.
+
 ## Copy the last generated URL again
 
 ```bash

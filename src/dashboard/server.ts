@@ -29,6 +29,7 @@ import {
   deleteIdea,
   loadSettings,
   updateSettings,
+  MASKED_SECRET,
 } from "./settings.js";
 import {
   addAutomation,
@@ -65,6 +66,7 @@ import {
   updateTask,
 } from "./control-center.js";
 import { loadAppleNotesTodoCandidates, parseTodoCandidatesFromText } from "./notes-import.js";
+import { corsPolicy, requireDashboardAccess } from "./access-control.js";
 import { providerRegistry } from "../providers.js";
 import { getModelRuntimeSnapshot, getRouterSummary } from "../llm/router.js";
 import {
@@ -114,6 +116,13 @@ const TUNNEL_LOG_FILE = join(PROJECT_ROOT, "tunnel.log");
 const LAUNCH_PUBLIC_URL_SCRIPT = join(PROJECT_ROOT, "scripts", "launch-zgc-public-url.sh");
 const COPY_PUBLIC_URL_SCRIPT = join(PROJECT_ROOT, "scripts", "copy-zgc-url.sh");
 const execFileAsync = util.promisify(execFile);
+
+/** Never send stored provider credentials back over HTTP. */
+function redactApiKeys<T extends Record<string, string>>(apiKeys: T): T {
+  return Object.fromEntries(
+    Object.entries(apiKeys || {}).map(([name, value]) => [name, value ? MASKED_SECRET : ""]),
+  ) as T;
+}
 
 // Track boot time for uptime
 const bootTime = Date.now();
@@ -590,16 +599,8 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   // Parse JSON/form payloads for control routes.
   app.use(express.json({ limit: "5mb" }));
   app.use(express.urlencoded({ extended: true }));
-  app.use((req, res, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    if (req.method === "OPTIONS") {
-      res.sendStatus(204);
-      return;
-    }
-    next();
-  });
+  app.use(corsPolicy);
+  app.use(requireDashboardAccess);
 
   const controlState = getControlCenterState();
   updateSchedulerRuntimeConfig({
@@ -665,7 +666,12 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   // WhatsApp Webhook (Twilio)
   app.post("/webhooks/whatsapp", async (req, res) => {
     try {
-      const { WhatsAppChannel } = await import("../channels/whatsapp.js");
+      const { WhatsAppChannel, verifyTwilioSignature } = await import("../channels/whatsapp.js");
+      const signatureUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+      if (!verifyTwilioSignature(String(req.headers["x-twilio-signature"] || ""), signatureUrl, req.body)) {
+        res.status(403).send("Invalid signature");
+        return;
+      }
       const channel = new WhatsAppChannel(); // This is inefficient but fine for now, or I can access it via hub
       await channel.handleWebhook(req.body);
       res.status(200).send("OK");
@@ -1758,6 +1764,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     const settings = getSettings();
     res.json({
       ...settings,
+      apiKeys: redactApiKeys(settings.apiKeys),
       entitlements: resolveEntitlements(),
     });
   });
@@ -1769,6 +1776,7 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
     }
     res.json({
       ...updated,
+      apiKeys: redactApiKeys(updated.apiKeys),
       entitlements: resolveEntitlements(),
     });
   });
@@ -2054,9 +2062,13 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   app.post("/api/storage/mount", async (req, res) => {
     if (!enforceFeature(res, "command_execution")) return;
 
-    const { remoteName } = req.body;
+    const remoteName = String(req.body?.remoteName || "");
     if (!remoteName) {
       res.status(400).json({ error: "Missing 'remoteName' (e.g. 'dropbox:')" });
+      return;
+    }
+    if (!/^[A-Za-z0-9_-]+:[A-Za-z0-9_\-./]*$/.test(remoteName)) {
+      res.status(400).json({ error: "Invalid 'remoteName'. Expected a shell-safe rclone remote such as 'dropbox:'." });
       return;
     }
 
@@ -2075,8 +2087,14 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
       // We run the mount command in the background (daemon mode)
       const actualMount = existsSync(mountPoint) ? mountPoint : path.join(os.homedir(), "GravityCloud");
       
-      const cmd = `rclone mount ${remoteName} ${actualMount} --vfs-cache-mode writes --daemon`;
-      execSync(cmd, { encoding: "utf-8" });
+      await execFileAsync("rclone", [
+        "mount",
+        remoteName,
+        actualMount,
+        "--vfs-cache-mode",
+        "writes",
+        "--daemon",
+      ]);
       
       res.json({ success: true, mountPoint: actualMount });
     } catch (err: any) {
@@ -2184,7 +2202,11 @@ export function setupLegacyDashboard(app: express.Express, server: http.Server) 
   app.post("/webhook", async (req, res) => {
     const authHeader = req.headers.authorization;
     const token = process.env.WEBHOOK_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
-    if (token && authHeader !== `Bearer ${token}`) {
+    if (!token) {
+      res.status(503).json({ error: "Webhook disabled: set WEBHOOK_TOKEN to enable it." });
+      return;
+    }
+    if (authHeader !== `Bearer ${token}`) {
       res.status(401).json({ error: "Unauthorized" });
       return;
     }
